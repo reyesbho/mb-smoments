@@ -270,7 +270,21 @@ export default function ProductoFormScreen({ route, navigation }: Props) {
           />
         </Field>
 
-        <Field label="Categoría" required>
+        <Field
+          label="Categoría"
+          required
+          aside={
+            <TouchableOpacity
+              style={styles.addCategoria}
+              onPress={() => { setNuevaCategoria(''); setShowNuevaCategoria(true); }}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Nueva categoría"
+            >
+              <Ionicons name="add" size={18} color={colors.primary} />
+            </TouchableOpacity>
+          }
+        >
           <View style={styles.chipsRow}>
             {categorias.map((cat) => (
               <Chip
@@ -280,14 +294,6 @@ export default function ProductoFormScreen({ route, navigation }: Props) {
                 onPress={() => setCategoriaId(cat.id)}
               />
             ))}
-            <TouchableOpacity
-              style={styles.addCategoria}
-              onPress={() => { setNuevaCategoria(''); setShowNuevaCategoria(true); }}
-              accessibilityRole="button"
-              accessibilityLabel="Nueva categoría"
-            >
-              <Ionicons name="add" size={20} color={colors.primary} />
-            </TouchableOpacity>
           </View>
         </Field>
 
@@ -455,8 +461,8 @@ const styles = StyleSheet.create({
   saveBtn: { marginTop: space.sm },
   // ── Nueva categoría ──
   addCategoria: {
-    width: 40,
-    height: 40,
+    width: 32,
+    height: 32,
     borderRadius: radius.pill,
     borderWidth: 1,
     borderStyle: 'dashed',

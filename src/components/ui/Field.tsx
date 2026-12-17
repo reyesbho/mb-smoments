@@ -7,17 +7,22 @@ interface FieldProps {
   label: string;
   required?: boolean;
   hint?: string;
+  // Acción alineada a la derecha de la etiqueta (p. ej. botón "+")
+  aside?: React.ReactNode;
   children: React.ReactNode;
 }
 
 // Etiqueta + control; el asterisco marca los obligatorios
-export function Field({ label, required = false, hint, children }: FieldProps) {
+export function Field({ label, required = false, hint, aside, children }: FieldProps) {
   return (
     <View style={styles.field}>
-      <Text style={type.label}>
-        {label}
-        {required && <Text style={styles.required}> *</Text>}
-      </Text>
+      <View style={styles.labelRow}>
+        <Text style={type.label}>
+          {label}
+          {required && <Text style={styles.required}> *</Text>}
+        </Text>
+        {aside}
+      </View>
       {children}
       {hint && <Text style={styles.hint}>{hint}</Text>}
     </View>
@@ -47,6 +52,7 @@ export const inputBox = {
 
 const styles = StyleSheet.create({
   field: { gap: space.sm, marginBottom: space.lg },
+  labelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   required: { color: colors.dangerText },
   hint: { ...type.caption },
   input: { ...inputBox, fontSize: fontSize.md, color: colors.textPrimary },
