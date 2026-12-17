@@ -8,7 +8,12 @@ import { Ionicons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { getProducto, createProducto, updateProducto, uploadImagen } from '../../api/productos';
 import { getCategorias } from '../../api/categorias';
+import Section from '../../components/ui/Section';
+import Chip from '../../components/ui/Chip';
+import Button from '../../components/ui/Button';
+import { Field, Input, inputBox } from '../../components/ui/Field';
 import colors from '../../theme/colors';
+import { fontSize, radius, space, type } from '../../theme/tokens';
 import type { Categoria, SizeTag, ProductoSize } from '../../types';
 import type { ProductosStackParamList } from '../../navigation/TabNavigator';
 
@@ -169,190 +174,182 @@ export default function ProductoFormScreen({ route, navigation }: Props) {
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      {/* Imagen */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Imagen</Text>
-        <TouchableOpacity style={styles.imagePicker} onPress={handlePickImage} disabled={isUploading}>
-          {imagenPreview ? (
+      {/* ── Imagen ── */}
+      <TouchableOpacity
+        style={styles.imagePicker}
+        onPress={handlePickImage}
+        disabled={isUploading}
+        accessibilityRole="button"
+        accessibilityLabel={imagenPreview ? 'Cambiar imagen' : 'Agregar imagen'}
+      >
+        {imagenPreview ? (
+          <>
             <Image source={{ uri: imagenPreview }} style={styles.imagePreview} resizeMode="cover" />
-          ) : (
-            <View style={styles.imagePlaceholder}>
-              <Ionicons name="camera-outline" size={36} color={colors.primary} />
-              <Text style={styles.imagePlaceholderText}>Seleccionar imagen</Text>
-            </View>
-          )}
-          {isUploading && (
-            <View style={styles.uploadingOverlay}>
-              <ActivityIndicator color={colors.textOnPrimary} />
-              <Text style={styles.uploadingText}>Subiendo...</Text>
-            </View>
-          )}
-        </TouchableOpacity>
-      </View>
+            {!isUploading && (
+              <View style={styles.imageBadge}>
+                <Ionicons name="camera-outline" size={16} color={colors.textOnPrimary} />
+                <Text style={styles.imageBadgeText}>Cambiar</Text>
+              </View>
+            )}
+          </>
+        ) : (
+          <View style={styles.imagePlaceholder}>
+            <Ionicons name="camera-outline" size={28} color={colors.textSecondary} />
+            <Text style={type.meta}>Agregar imagen</Text>
+          </View>
+        )}
+        {isUploading && (
+          <View style={styles.uploadingOverlay}>
+            <ActivityIndicator color={colors.textOnPrimary} />
+            <Text style={styles.uploadingText}>Subiendo imagen…</Text>
+          </View>
+        )}
+      </TouchableOpacity>
 
-      {/* Info */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Información</Text>
+      {/* ── Información ── */}
+      <Section title="Información">
+        <Field label="Nombre" required hint="Mínimo 3 caracteres.">
+          <Input value={nombre} onChangeText={setNombre} placeholder="Nombre del producto" />
+        </Field>
 
-        <Text style={styles.fieldLabel}>Nombre * (mín. 3 caracteres)</Text>
-        <TextInput
-          style={styles.input}
-          value={nombre}
-          onChangeText={setNombre}
-          placeholder="Nombre del producto"
-          placeholderTextColor={colors.textMuted}
-        />
+        <Field label="Descripción" required hint={`${descripcion.length} de 200 caracteres.`}>
+          <Input
+            value={descripcion}
+            onChangeText={(t) => setDescripcion(t.slice(0, 200))}
+            placeholder="Sabor, relleno, decoración…"
+            multiline
+          />
+        </Field>
 
-        <Text style={styles.fieldLabel}>Descripción * (máx. 200 caracteres)</Text>
-        <TextInput
-          style={[styles.input, styles.inputMulti]}
-          value={descripcion}
-          onChangeText={(t) => setDescripcion(t.slice(0, 200))}
-          placeholder="Describe el producto..."
-          placeholderTextColor={colors.textMuted}
-          multiline
-        />
-        <Text style={styles.charCount}>{descripcion.length}/200</Text>
-
-        <Text style={styles.fieldLabel}>Categoría *</Text>
-        <View style={styles.categoriasWrap}>
-          {categorias.map((cat) => (
-            <TouchableOpacity
-              key={cat.id}
-              style={[styles.chip, categoriaId === cat.id && styles.chipActive]}
-              onPress={() => setCategoriaId(cat.id)}
-            >
-              <Text style={[styles.chipText, categoriaId === cat.id && styles.chipTextActive]}>
-                {cat.descripcion}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
+        <Field label="Categoría" required>
+          <View style={styles.chipsRow}>
+            {categorias.map((cat) => (
+              <Chip
+                key={cat.id}
+                label={cat.descripcion}
+                selected={categoriaId === cat.id}
+                onPress={() => setCategoriaId(cat.id)}
+              />
+            ))}
+          </View>
+        </Field>
 
         <View style={styles.switchRow}>
-          <Text style={styles.fieldLabel}>Producto activo</Text>
+          <View style={styles.flex}>
+            <Text style={styles.switchTitle}>Disponible</Text>
+            <Text style={type.caption}>Solo los productos disponibles aparecen al crear pedidos.</Text>
+          </View>
           <Switch
             value={estatus}
             onValueChange={setEstatus}
-            trackColor={{ false: colors.neutralBorder, true: colors.primaryMuted }}
-            thumbColor={estatus ? colors.primary : colors.textMuted}
+            trackColor={{ false: colors.neutralBorder, true: colors.successBorder }}
+            thumbColor={estatus ? colors.successText : colors.surface}
           />
         </View>
-      </View>
+      </Section>
 
-      {/* Tamaños y precios */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Tamaños y precios</Text>
-        {ALL_SIZES.map((size) => (
-          <View key={size} style={styles.sizeRow}>
-            <TouchableOpacity
-              style={[styles.sizeChip, sizesActivos.has(size) && styles.sizeChipActive]}
-              onPress={() => toggleSize(size)}
-            >
-              <Text style={[styles.sizeChipText, sizesActivos.has(size) && styles.sizeChipTextActive]}>
-                {size}
-              </Text>
-            </TouchableOpacity>
-            {sizesActivos.has(size) && (
-              <View style={styles.priceInputWrap}>
-                <Text style={styles.priceSymbol}>$</Text>
-                <TextInput
-                  style={styles.priceInput}
-                  value={precios[size]}
-                  onChangeText={(t) => setPrecios((prev) => ({ ...prev, [size]: t }))}
-                  placeholder="0"
-                  placeholderTextColor={colors.textMuted}
-                  keyboardType="numeric"
+      {/* ── Tamaños y precios ── */}
+      <Section title="Tamaños y precios">
+        <Text style={[type.caption, styles.sizesHint]}>Elige los tamaños que vendes y escribe su precio.</Text>
+        {ALL_SIZES.map((size, idx) => {
+          const activo = sizesActivos.has(size);
+          return (
+            <View key={size} style={[styles.sizeRow, idx > 0 && styles.sizeDivider]}>
+              <TouchableOpacity
+                style={styles.sizeToggle}
+                onPress={() => toggleSize(size)}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: activo }}
+              >
+                <Ionicons
+                  name={activo ? 'checkbox' : 'square-outline'}
+                  size={22}
+                  color={activo ? colors.textPrimary : colors.textMuted}
                 />
-              </View>
-            )}
-          </View>
-        ))}
-      </View>
+                <Text style={[type.body, !activo && styles.sizeInactive]}>{size}</Text>
+              </TouchableOpacity>
+              {activo && (
+                <View style={styles.priceInputWrap}>
+                  <Text style={styles.priceSymbol}>$</Text>
+                  <TextInput
+                    style={styles.priceInput}
+                    value={precios[size]}
+                    onChangeText={(t) => setPrecios((prev) => ({ ...prev, [size]: t }))}
+                    placeholder="0"
+                    placeholderTextColor={colors.textMuted}
+                    keyboardType="numeric"
+                    accessibilityLabel={`Precio ${size}`}
+                  />
+                </View>
+              )}
+            </View>
+          );
+        })}
+      </Section>
 
-      {/* Guardar */}
-      <TouchableOpacity
-        style={[styles.saveBtn, (isSaving || isUploading) && styles.saveBtnDisabled]}
+      <Button
+        label={isEdit ? 'Guardar cambios' : 'Crear producto'}
         onPress={handleSave}
-        disabled={isSaving || isUploading}
-      >
-        {isSaving
-          ? <ActivityIndicator color={colors.textOnPrimary} />
-          : <Text style={styles.saveBtnText}>{isEdit ? 'Guardar cambios' : 'Crear producto'}</Text>
-        }
-      </TouchableOpacity>
+        loading={isSaving}
+        disabled={isUploading}
+        style={styles.saveBtn}
+      />
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   loader: { flex: 1 },
+  flex: { flex: 1 },
   container: { flex: 1, backgroundColor: colors.background },
-  content: { padding: 16, paddingBottom: 40 },
-  section: {
-    backgroundColor: colors.surface, borderRadius: 12,
-    borderWidth: 1, borderColor: colors.border, padding: 14, marginBottom: 12,
-  },
-  sectionTitle: {
-    fontSize: 12, fontWeight: '700', color: colors.textMuted,
-    textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 12,
-  },
+  content: { padding: space.lg, paddingBottom: space.xxl },
+  // ── Imagen ──
   imagePicker: {
-    height: 160, borderRadius: 8, overflow: 'hidden',
-    backgroundColor: colors.primaryMuted, borderWidth: 1, borderColor: colors.border,
+    width: '100%',
+    aspectRatio: 16 / 10,
+    borderRadius: radius.md,
+    overflow: 'hidden',
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: colors.border,
+    marginBottom: space.md,
   },
   imagePreview: { width: '100%', height: '100%' },
-  imagePlaceholder: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 8 },
-  imagePlaceholderText: { fontSize: 14, color: colors.primary, fontWeight: '600' },
+  imagePlaceholder: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: space.sm },
+  imageBadge: {
+    position: 'absolute',
+    right: space.md,
+    bottom: space.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs,
+    paddingHorizontal: space.md,
+    paddingVertical: space.xs + 2,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(59, 36, 22, 0.75)',
+  },
+  imageBadgeText: { color: colors.textOnPrimary, fontSize: fontSize.sm, fontWeight: '600' },
   uploadingOverlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    justifyContent: 'center', alignItems: 'center', gap: 8,
+    backgroundColor: 'rgba(59, 36, 22, 0.55)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: space.sm,
   },
   uploadingText: { color: colors.textOnPrimary, fontWeight: '600' },
-  fieldLabel: { fontSize: 13, fontWeight: '600', color: colors.textSecondary, marginBottom: 6, marginTop: 10 },
-  input: {
-    backgroundColor: colors.surfaceMuted, borderWidth: 1, borderColor: colors.border,
-    borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10,
-    fontSize: 14, color: colors.textPrimary,
-  },
-  inputMulti: { minHeight: 80, textAlignVertical: 'top' },
-  charCount: { fontSize: 11, color: colors.textMuted, textAlign: 'right', marginTop: 2 },
-  categoriasWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 4 },
-  chip: {
-    paddingHorizontal: 12, paddingVertical: 7, borderRadius: 20,
-    backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border,
-  },
-  chipActive: { backgroundColor: colors.primaryMuted, borderColor: colors.primary },
-  chipText: { fontSize: 13, color: colors.textSecondary },
-  chipTextActive: { color: colors.primary, fontWeight: '600' },
-  switchRow: {
-    flexDirection: 'row', justifyContent: 'space-between',
-    alignItems: 'center', marginTop: 10,
-  },
-  sizeRow: {
-    flexDirection: 'row', alignItems: 'center',
-    paddingVertical: 8, gap: 12,
-    borderBottomWidth: 1, borderBottomColor: colors.borderLight,
-  },
-  sizeChip: {
-    paddingHorizontal: 14, paddingVertical: 7, borderRadius: 8,
-    borderWidth: 1, borderColor: colors.border, minWidth: 90, alignItems: 'center',
-  },
-  sizeChipActive: { backgroundColor: colors.primaryMuted, borderColor: colors.primary },
-  sizeChipText: { fontSize: 13, color: colors.textSecondary },
-  sizeChipTextActive: { color: colors.primary, fontWeight: '600' },
-  priceInputWrap: {
-    flex: 1, flexDirection: 'row', alignItems: 'center',
-    backgroundColor: colors.surfaceMuted, borderWidth: 1, borderColor: colors.border,
-    borderRadius: 8, paddingHorizontal: 10,
-  },
-  priceSymbol: { fontSize: 14, color: colors.textSecondary, marginRight: 4 },
-  priceInput: { flex: 1, paddingVertical: 9, fontSize: 14, color: colors.textPrimary },
-  saveBtn: {
-    backgroundColor: colors.black, borderRadius: 8,
-    paddingVertical: 14, alignItems: 'center', marginTop: 4,
-  },
-  saveBtnDisabled: { opacity: 0.6 },
-  saveBtnText: { color: colors.textOnPrimary, fontWeight: '700', fontSize: 16 },
+  // ── Información ──
+  chipsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  switchRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  switchTitle: { ...type.body, fontWeight: '600' },
+  // ── Tamaños ──
+  sizesHint: { marginBottom: space.sm },
+  sizeRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 56 },
+  sizeDivider: { borderTopWidth: 1, borderTopColor: colors.borderLight },
+  sizeToggle: { flexDirection: 'row', alignItems: 'center', gap: space.sm, width: 150, paddingVertical: space.sm },
+  sizeInactive: { color: colors.textMuted },
+  priceInputWrap: { ...inputBox, flex: 1, flexDirection: 'row', alignItems: 'center' },
+  priceSymbol: { fontSize: fontSize.md, color: colors.textSecondary, marginRight: space.xs },
+  priceInput: { flex: 1, fontSize: fontSize.md, color: colors.textPrimary, paddingVertical: 0 },
+  saveBtn: { marginTop: space.sm },
 });
