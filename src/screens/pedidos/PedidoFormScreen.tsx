@@ -17,12 +17,12 @@ import type { PedidosStackParamList } from '../../navigation/TabNavigator';
 
 type Props = NativeStackScreenProps<PedidosStackParamList, 'PedidoForm'>;
 
-const ESTATUS_PEDIDO: PedidoEstatus[] = ['BACKLOG', 'TODO', 'DONE', 'CANCELED'];
+const ESTATUS_PEDIDO: PedidoEstatus[] = ['TODO', 'DONE', 'CANCELED'];
 const ESTATUS_PAGO: PedidoPagoEstatus[] = ['PENDIENTE', 'ABONADO', 'PAGADO'];
 const TIPO_PAGO: PedidoTipoPago[] = ['EFECTIVO', 'TRANSFERENCIA'];
 
 const ESTATUS_LABEL: Record<PedidoEstatus, string> = {
-  BACKLOG: 'Backlog', TODO: 'Por hacer', DONE: 'Entregado', CANCELED: 'Cancelado', DELETE: 'Eliminado',
+  TODO: 'Por hacer', DONE: 'Entregado', CANCELED: 'Cancelado', DELETE: 'Eliminado',
 };
 const PAGO_LABEL: Record<PedidoPagoEstatus, string> = {
   PENDIENTE: 'Pendiente', ABONADO: 'Abonado', PAGADO: 'Pagado',
@@ -43,7 +43,7 @@ export default function PedidoFormScreen({ route, navigation }: Props) {
   const [lugarEntrega, setLugarEntrega] = useState('');
   const [fechaEntrega, setFechaEntrega] = useState<Date>(new Date());
   const [detalles, setDetalles] = useState('');
-  const [estatus, setEstatus] = useState<PedidoEstatus>('BACKLOG');
+  const [estatus, setEstatus] = useState<PedidoEstatus>('TODO');
   const [estatusPago, setEstatusPago] = useState<PedidoPagoEstatus>('PENDIENTE');
   const [tipoPago, setTipoPago] = useState<PedidoTipoPago>('EFECTIVO');
   const [items, setItems] = useState<PedidoProductoItem[]>([]);

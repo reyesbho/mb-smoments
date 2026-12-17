@@ -6,7 +6,6 @@ import type { PedidoEstatus, PedidoPagoEstatus, PedidoTipoPago } from '../../typ
 
 // ─── Estatus de pedido ────────────────────────────────────────────────────────
 const ESTATUS_MAP: Record<PedidoEstatus, { label: string; bg: string; text: string; border: string }> = {
-  BACKLOG:  { label: 'Backlog',    bg: colors.neutralBg,  text: colors.neutralText,  border: colors.neutralBorder },
   TODO:     { label: 'Por hacer',  bg: colors.warningBg,  text: colors.warningText,  border: colors.warningBorder },
   DONE:     { label: 'Entregado',  bg: colors.successBg,  text: colors.successText,  border: colors.successBorder },
   CANCELED: { label: 'Cancelado',  bg: colors.dangerBg,   text: colors.dangerText,   border: colors.dangerBorder },
@@ -38,7 +37,7 @@ interface BadgeProps {
 }
 
 export default function Badge({ type, value }: BadgeProps) {
-  let config: { label: string; bg: string; text: string; border: string };
+  let config: { label: string; bg: string; text: string; border: string } | undefined;
 
   if (type === 'estatus') {
     config = ESTATUS_MAP[value as PedidoEstatus];
@@ -48,6 +47,11 @@ export default function Badge({ type, value }: BadgeProps) {
     config = TIPO_PAGO_MAP[value as PedidoTipoPago];
   } else {
     config = ACTIVO_MAP[String(value) as 'true' | 'false'];
+  }
+
+  // Valor que la app no conoce (p. ej. un estatus retirado como BACKLOG): badge neutro en lugar de tronar
+  if (!config) {
+    config = { label: String(value), bg: colors.neutralBg, text: colors.neutralText, border: colors.neutralBorder };
   }
 
   const icon =
