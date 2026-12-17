@@ -298,7 +298,13 @@ export default function PedidoFormScreen({ route, navigation }: Props) {
 
                   {/* Tamaños */}
                   {producto?.sizes && producto.sizes.length > 0 && (
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sizesRow}>
+                    // Sin "handled", el primer toque solo quita el foco del campo de texto y no cambia el tamaño
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      keyboardShouldPersistTaps="handled"
+                      contentContainerStyle={styles.sizesRow}
+                    >
                       {producto.sizes.map((s) => {
                         const isActive = currentSize === s.size;
                         return (
