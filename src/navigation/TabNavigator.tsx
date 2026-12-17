@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import colors from '../theme/colors';
+import { fonts, fontSize } from '../theme/tokens';
 
 // ─── Screens: Pedidos ─────────────────────────────────────────────────────────
 import PedidosListScreen from '../screens/pedidos/PedidosListScreen';
@@ -49,17 +50,20 @@ const ProductosStack = createNativeStackNavigator<ProductosStackParamList>();
 const CalendarioStack = createNativeStackNavigator<CalendarioStackParamList>();
 const PerfilStack = createNativeStackNavigator<PerfilStackParamList>();
 
+// Header blanco con línea fina: el contenido manda, no la barra de color
 const headerStyle = {
-  headerStyle: { backgroundColor: colors.primary },
-  headerTintColor: colors.textOnPrimary,
-  headerTitleStyle: { fontWeight: '600' as const },
+  headerStyle: { backgroundColor: colors.surface },
+  headerTintColor: colors.textPrimary,
+  headerTitleStyle: { fontFamily: fonts.displayBold, fontSize: fontSize.lg },
+  headerShadowVisible: true,
+  contentStyle: { backgroundColor: colors.background },
 };
 
 function PedidosNavigator() {
   return (
     <PedidosStack.Navigator screenOptions={headerStyle}>
       <PedidosStack.Screen name="PedidosList" component={PedidosListScreen} options={{ title: 'Pedidos' }} />
-      <PedidosStack.Screen name="PedidoDetail" component={PedidoDetailScreen} options={{ title: 'Detalle' }} />
+      <PedidosStack.Screen name="PedidoDetail" component={PedidoDetailScreen} options={{ title: 'Pedido' }} />
       <PedidosStack.Screen name="PedidoForm" component={PedidoFormScreen} options={({ route }) => ({ title: route.params?.id ? 'Editar pedido' : 'Nuevo pedido' })} />
     </PedidosStack.Navigator>
   );
@@ -69,7 +73,7 @@ function ProductosNavigator() {
   return (
     <ProductosStack.Navigator screenOptions={headerStyle}>
       <ProductosStack.Screen name="ProductosList" component={ProductosListScreen} options={{ title: 'Productos' }} />
-      <ProductosStack.Screen name="ProductoDetail" component={ProductoDetailScreen} options={{ title: 'Detalle' }} />
+      <ProductosStack.Screen name="ProductoDetail" component={ProductoDetailScreen} options={{ title: 'Producto' }} />
       <ProductosStack.Screen name="ProductoForm" component={ProductoFormScreen} options={({ route }) => ({ title: route.params?.id ? 'Editar producto' : 'Nuevo producto' })} />
     </ProductosStack.Navigator>
   );
@@ -88,7 +92,7 @@ function CalendarioNavigator() {
         name="PedidoDetail"
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         component={PedidoDetailScreen as any}
-        options={{ title: 'Detalle del pedido' }}
+        options={{ title: 'Pedido' }}
       />
       <CalendarioStack.Screen
         name="PedidoForm"
@@ -118,7 +122,7 @@ export default function TabNavigator() {
         headerShown: false,
         tabBarStyle: { backgroundColor: colors.surface, borderTopColor: colors.border },
         tabBarActiveTintColor: colors.primary,
-        tabBarInactiveTintColor: colors.primary + '73',
+        tabBarInactiveTintColor: colors.textMuted,
         tabBarLabel: ({ color }) => {
           const labels: Record<string, string> = {
             PedidosTab: 'Pedidos',
@@ -126,7 +130,7 @@ export default function TabNavigator() {
             CalendarioTab: 'Calendario',
             PerfilTab: 'Perfil',
           };
-          return <Text style={{ fontSize: 11, color }}>{labels[route.name]}</Text>;
+          return <Text style={{ fontSize: fontSize.xs, fontWeight: '600', color }}>{labels[route.name]}</Text>;
         },
         tabBarIcon: ({ color }) => {
           const icons: Record<string, keyof typeof Ionicons.glyphMap> = {
