@@ -57,7 +57,7 @@ export interface Producto {
 }
 
 // ─── Pedido ───────────────────────────────────────────────────────────────────
-export type PedidoEstatus = 'BACKLOG' | 'TODO' | 'DONE' | 'CANCELED' | 'DELETE';
+export type PedidoEstatus = 'TODO' | 'DONE' | 'CANCELED' | 'DELETE';
 export type PedidoPagoEstatus = 'PENDIENTE' | 'PAGADO' | 'ABONADO';
 export type PedidoTipoPago = 'EFECTIVO' | 'TRANSFERENCIA';
 

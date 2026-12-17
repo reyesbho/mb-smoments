@@ -128,7 +128,7 @@ dulces-momentos/
 - Interceptor 401 en Axios: limpia sesión y redirige a Login
 
 ### Pedidos
-- Listado con filtros por estatus (`BACKLOG`, `TODO`, `DONE`, `CANCELED`) y rango de fechas
+- Listado con filtros por estatus (`TODO`, `DONE`, `CANCELED`) y rango de fechas
 - Panel de filtros colapsable
 - Búsqueda por nombre de cliente
 - Detalle del pedido: productos con imagen, badges de estatus/pago, acciones de cambio de estado

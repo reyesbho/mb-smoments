@@ -31,7 +31,6 @@ type Props = NativeStackScreenProps<PedidosStackParamList, 'PedidosList'>;
 
 const FILTROS: { label: string; value: PedidoEstatus | undefined }[] = [
   { label: 'Todos', value: undefined },
-  { label: 'Backlog', value: 'BACKLOG' },
   { label: 'Por hacer', value: 'TODO' },
   { label: 'Entregados', value: 'DONE' },
   { label: 'Cancelados', value: 'CANCELED' },
