@@ -11,9 +11,8 @@
         "expo-build-properties",
         {
           "android": {
-            "kotlinVersion": "1.9.25",
-            "compileSdkVersion": 35,
-            "targetSdkVersion": 35,
+            "compileSdkVersion": 36,
+            "targetSdkVersion": 36,
             "enableProguardInReleaseBuilds": true,
             "enableShrinkResourcesInReleaseBuilds": true
           }
@@ -41,7 +40,6 @@
     "android": {
       "package": "com.dulcesmoment.app",
       "versionCode": 2,
-      "privacyUrl": "https://www.sweetmoments.mx/privacy-policy",
       "adaptiveIcon": {
         "backgroundColor": "#FFF8EB",
         "foregroundImage": "./assets/android-icon-foreground.png",
