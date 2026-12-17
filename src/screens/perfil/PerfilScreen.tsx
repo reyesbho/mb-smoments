@@ -3,6 +3,7 @@ import {
   View, Text, TouchableOpacity, StyleSheet, Alert, ScrollView,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import Constants from 'expo-constants';
 import { useAuthStore } from '../../store/useAuthStore';
 import colors from '../../theme/colors';
 import { BASE_URL } from '../../api/client';
@@ -63,7 +64,7 @@ export default function PerfilScreen() {
         </View>
         <View style={styles.row}>
           <Text style={styles.rowLabel}>Versión</Text>
-          <Text style={styles.rowValue}>1.0.0</Text>
+          <Text style={styles.rowValue}>{Constants.expoConfig?.version ?? '—'}</Text>
         </View>
         <View style={styles.row}>
           <Text style={styles.rowLabel}>Plataforma</Text>
@@ -71,7 +72,7 @@ export default function PerfilScreen() {
         </View>
         <View style={styles.row}>
           <Text style={styles.rowLabel}>Framework</Text>
-          <Text style={styles.rowValue}>React Native + Expo SDK 52</Text>
+          <Text style={styles.rowValue}>{`React Native + Expo SDK ${Constants.expoConfig?.sdkVersion?.split('.')[0] ?? ''}`}</Text>
         </View>
       </View>
 

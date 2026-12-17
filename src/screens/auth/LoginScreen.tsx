@@ -4,6 +4,7 @@ import {
   StyleSheet, ActivityIndicator, KeyboardAvoidingView,
   Platform, ScrollView, Alert, Image,
 } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
 import { useAuthStore } from '../../store/useAuthStore';
 import colors from '../../theme/colors';
 
@@ -36,6 +37,8 @@ export default function LoginScreen() {
       style={styles.flex}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
+      {/* Con edge-to-edge la barra de estado es transparente: íconos oscuros sobre el fondo claro del login */}
+      <StatusBar style="dark" />
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
         <View style={styles.logoContainer}>
           <Image
