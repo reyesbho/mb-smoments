@@ -1,50 +1,29 @@
 {
   "cli": {
-    "version": ">= 12.0.0",
+    "version": ">= 16.0.0",
     "appVersionSource": "local"
   },
   "build": {
     "dev": {
       "developmentClient": true,
       "distribution": "internal",
+      "environment": "development",
       "android": {
         "buildType": "apk"
-      },
-      "env": {
-        "EXPO_PUBLIC_API_URL": "http://192.168.3.19:3000/api",
-        "EXPO_PUBLIC_ENV": "development",
-        "EXPO_PUBLIC_FIREBASE_API_KEY": "AIzaSyCHd3bqn7mmhyfTxPnFeKMFRUxbgvYOpjk",
-        "EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN": "sweetmoments-dev.firebaseapp.com",
-        "EXPO_PUBLIC_FIREBASE_PROJECT_ID": "sweetmoments-dev",
-        "EXPO_PUBLIC_FIREBASE_APP_ID": "1:663601038967:web:654e3316da1f6370e26872"
       }
     },
     "production": {
       "distribution": "store",
+      "environment": "production",
       "android": {
         "buildType": "app-bundle"
-      },
-      "env": {
-        "EXPO_PUBLIC_API_URL": "https://services.sweetmoments.mx/api",
-        "EXPO_PUBLIC_ENV": "production",
-        "EXPO_PUBLIC_FIREBASE_API_KEY": "AIzaSyCYGQvRYot3rirztgeqrolQb5gSK4dinWg",
-        "EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN": "sweetmoments-17dc5.firebaseapp.com",
-        "EXPO_PUBLIC_FIREBASE_PROJECT_ID": "sweetmoments-17dc5",
-        "EXPO_PUBLIC_FIREBASE_APP_ID": "1:482000961253:web:78ec7d5c92f8b0c89b9e0"
       }
     },
     "preview": {
       "distribution": "internal",
+      "environment": "preview",
       "android": {
         "buildType": "apk"
-      },
-      "env": {
-        "EXPO_PUBLIC_API_URL": "https://sm-node-git-dev-reyes-projects-aff0f296.vercel.app/api",
-        "EXPO_PUBLIC_ENV": "preview",
-        "EXPO_PUBLIC_FIREBASE_API_KEY": "AIzaSyCHd3bqn7mmhyfTxPnFeKMFRUxbgvYOpjk",
-        "EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN": "sweetmoments-dev.firebaseapp.com",
-        "EXPO_PUBLIC_FIREBASE_PROJECT_ID": "sweetmoments-dev",
-        "EXPO_PUBLIC_FIREBASE_APP_ID": "1:663601038967:web:654e3316da1f6370e26872"
       }
     }
   }
