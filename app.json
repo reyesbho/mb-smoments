@@ -26,7 +26,9 @@
           "cameraPermission": "Necesitamos acceso a tu cámara para tomar fotos de productos."
         }
       ],
-      "@react-native-community/datetimepicker"
+      "@react-native-community/datetimepicker",
+      "expo-font",
+      "expo-asset"
     ],
     "splash": {
       "image": "./assets/splash-icon.png",
