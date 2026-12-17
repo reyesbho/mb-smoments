@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import colors from '../../theme/colors';
+import { fontSize, radius, space } from '../../theme/tokens';
 import type { PedidoEstatus, PedidoPagoEstatus, PedidoTipoPago } from '../../types';
 
 // ─── Estatus de pedido ────────────────────────────────────────────────────────
@@ -60,9 +61,12 @@ export default function Badge({ type, value }: BadgeProps) {
     null;
 
   return (
-    <View style={[styles.badge, { backgroundColor: config.bg, borderColor: config.border }]}>
-      {icon && (
-        <Ionicons name={icon} size={11} color={config.text} style={styles.icon} />
+    <View style={[styles.badge, { backgroundColor: config.bg }]}>
+      {icon ? (
+        <Ionicons name={icon} size={12} color={config.text} />
+      ) : (
+        // El punto de color identifica el estado sin depender solo del texto
+        <View style={[styles.dot, { backgroundColor: config.text }]} />
       )}
       <Text style={[styles.text, { color: config.text }]}>{config.label}</Text>
     </View>
@@ -73,17 +77,12 @@ const styles = StyleSheet.create({
   badge: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-    borderWidth: 1,
+    gap: space.xs + 2,
+    paddingHorizontal: space.sm + 2,
+    paddingVertical: space.xs,
+    borderRadius: radius.pill,
     alignSelf: 'flex-start',
   },
-  icon: {
-    marginRight: 4,
-  },
-  text: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
+  dot: { width: 6, height: 6, borderRadius: 3 },
+  text: { fontSize: fontSize.xs, fontWeight: '600' },
 });
