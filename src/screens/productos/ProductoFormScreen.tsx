@@ -2,12 +2,14 @@ import React, { useEffect, useState } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, ScrollView,
   StyleSheet, Alert, ActivityIndicator, Switch, Image, Linking,
+  Modal, KeyboardAvoidingView, Platform,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
+import { useQueryClient } from '@tanstack/react-query';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { getProducto, createProducto, updateProducto, uploadImagen } from '../../api/productos';
-import { getCategorias } from '../../api/categorias';
+import { getCategorias, createCategoria } from '../../api/categorias';
 import Section from '../../components/ui/Section';
 import Chip from '../../components/ui/Chip';
 import Button from '../../components/ui/Button';
@@ -20,6 +22,17 @@ import type { ProductosStackParamList } from '../../navigation/TabNavigator';
 type Props = NativeStackScreenProps<ProductosStackParamList, 'ProductoForm'>;
 
 const ALL_SIZES: SizeTag[] = ['Mini', 'Chica', 'Mediana', 'Grande', 'Familiar', 'Por defecto'];
+
+// La API solo acepta /^[a-z_]+$/: "Pasteles de boda" → "pasteles_de_boda", "Café" → "cafe"
+function toCategoriaNombre(texto: string): string {
+  return texto
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/g, '_')
+    .replace(/[^a-z_]/g, '');
+}
 
 export default function ProductoFormScreen({ route, navigation }: Props) {
   const editId = route.params?.id;
@@ -42,6 +55,42 @@ export default function ProductoFormScreen({ route, navigation }: Props) {
   });
 
   const [categorias, setCategorias] = useState<Categoria[]>([]);
+
+  // Nueva categoría desde el formulario
+  const queryClient = useQueryClient();
+  const [showNuevaCategoria, setShowNuevaCategoria] = useState(false);
+  const [nuevaCategoria, setNuevaCategoria] = useState('');
+  const [isCreatingCategoria, setIsCreatingCategoria] = useState(false);
+  const nuevaCategoriaNombre = toCategoriaNombre(nuevaCategoria);
+
+  async function handleCrearCategoria() {
+    if (!nuevaCategoriaNombre) {
+      Alert.alert('Validación', 'Escribe el nombre de la categoría.');
+      return;
+    }
+    const existente = categorias.find((c) => c.descripcion === nuevaCategoriaNombre);
+    if (existente) {
+      // Ya existe: solo la selecciona en lugar de duplicarla
+      setCategoriaId(existente.id);
+      setShowNuevaCategoria(false);
+      return;
+    }
+    setIsCreatingCategoria(true);
+    try {
+      await createCategoria(nuevaCategoriaNombre);
+      const data = await getCategorias();
+      setCategorias(data);
+      const creada = data.find((c) => c.descripcion === nuevaCategoriaNombre);
+      if (creada) setCategoriaId(creada.id);
+      // La lista de productos cachea las categorías para sus filtros
+      queryClient.invalidateQueries({ queryKey: ['categorias'] });
+      setShowNuevaCategoria(false);
+    } catch {
+      Alert.alert('Error', 'No se pudo crear la categoría.');
+    } finally {
+      setIsCreatingCategoria(false);
+    }
+  }
 
   useEffect(() => {
     loadCategorias();
@@ -231,6 +280,14 @@ export default function ProductoFormScreen({ route, navigation }: Props) {
                 onPress={() => setCategoriaId(cat.id)}
               />
             ))}
+            <TouchableOpacity
+              style={styles.addCategoria}
+              onPress={() => { setNuevaCategoria(''); setShowNuevaCategoria(true); }}
+              accessibilityRole="button"
+              accessibilityLabel="Nueva categoría"
+            >
+              <Ionicons name="add" size={20} color={colors.primary} />
+            </TouchableOpacity>
           </View>
         </Field>
 
@@ -294,6 +351,50 @@ export default function ProductoFormScreen({ route, navigation }: Props) {
         disabled={isUploading}
         style={styles.saveBtn}
       />
+
+      {/* ── Modal: nueva categoría ── */}
+      <Modal
+        visible={showNuevaCategoria}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowNuevaCategoria(false)}
+      >
+        <KeyboardAvoidingView
+          style={styles.overlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <View style={styles.modalCard}>
+            <Text style={type.title}>Nueva categoría</Text>
+            <Input
+              value={nuevaCategoria}
+              onChangeText={setNuevaCategoria}
+              placeholder="Ej. pasteles de boda"
+              autoFocus
+              autoCorrect={false}
+              returnKeyType="done"
+              onSubmitEditing={handleCrearCategoria}
+              accessibilityLabel="Nombre de la categoría"
+            />
+            {!!nuevaCategoriaNombre && nuevaCategoriaNombre !== nuevaCategoria && (
+              <Text style={type.caption}>Se guardará como {nuevaCategoriaNombre}</Text>
+            )}
+            <View style={styles.modalActions}>
+              <Button
+                label="Cancelar"
+                variant="secondary"
+                onPress={() => setShowNuevaCategoria(false)}
+                style={styles.flex}
+              />
+              <Button
+                label="Crear"
+                onPress={handleCrearCategoria}
+                loading={isCreatingCategoria}
+                style={styles.flex}
+              />
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </ScrollView>
   );
 }
@@ -352,4 +453,23 @@ const styles = StyleSheet.create({
   priceSymbol: { fontSize: fontSize.md, color: colors.textSecondary, marginRight: space.xs },
   priceInput: { flex: 1, fontSize: fontSize.md, color: colors.textPrimary, paddingVertical: 0 },
   saveBtn: { marginTop: space.sm },
+  // ── Nueva categoría ──
+  addCategoria: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  overlay: {
+    flex: 1,
+    backgroundColor: 'rgba(59, 36, 22, 0.45)',
+    justifyContent: 'center',
+    padding: space.xl,
+  },
+  modalCard: { backgroundColor: colors.surface, borderRadius: radius.md, padding: space.xl, gap: space.md },
+  modalActions: { flexDirection: 'row', gap: space.sm, marginTop: space.sm },
 });
