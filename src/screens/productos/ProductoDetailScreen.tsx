@@ -1,13 +1,18 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
-  View, Text, ScrollView, Image, TouchableOpacity,
+  View, Text, ScrollView, Image, Switch,
   StyleSheet, ActivityIndicator, Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect } from '@react-navigation/native';
+import { useQuery } from '@tanstack/react-query';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { getProducto, updateProducto, deleteProducto } from '../../api/productos';
-import Badge from '../../components/ui/Badge';
+import { getCategorias } from '../../api/categorias';
+import Button from '../../components/ui/Button';
+import Section from '../../components/ui/Section';
 import colors from '../../theme/colors';
+import { formatMoney, space, type } from '../../theme/tokens';
 import type { Producto } from '../../types';
 import type { ProductosStackParamList } from '../../navigation/TabNavigator';
 
@@ -19,7 +24,19 @@ export default function ProductoDetailScreen({ route, navigation }: Props) {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
 
-  useEffect(() => { loadProducto(); }, [id]);
+  // product.category guarda el id: el nombre sale del catálogo de categorías
+  const { data: categorias = [] } = useQuery({
+    queryKey: ['categorias'],
+    queryFn: getCategorias,
+    staleTime: 1000 * 60 * 10,
+  });
+
+  // Recarga siempre que la pantalla gana el foco (incluso al volver del formulario de edición)
+  useFocusEffect(
+    useCallback(() => {
+      loadProducto();
+    }, [id])
+  );
 
   async function loadProducto() {
     setIsLoading(true);
@@ -77,150 +94,87 @@ export default function ProductoDetailScreen({ route, navigation }: Props) {
 
   if (!producto) return null;
 
-  const precios = producto.sizes.map((s) => s.price).filter((p) => p > 0);
-  const minPrecio = precios.length ? Math.min(...precios) : 0;
-  const maxPrecio = precios.length ? Math.max(...precios) : 0;
+  const categoria = categorias.find((c) => c.id === producto.category)?.descripcion;
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      {/* Imagen */}
       {producto.imagen ? (
         <Image source={{ uri: producto.imagen }} style={styles.image} resizeMode="cover" />
       ) : (
-        <View style={styles.imagePlaceholder}>
-          <Ionicons name="gift-outline" size={52} color={colors.primary} />
+        <View style={[styles.image, styles.imagePlaceholder]}>
+          <Ionicons name="image-outline" size={40} color={colors.textMuted} />
         </View>
       )}
 
-      {/* Header */}
-      <View style={styles.header}>
-        <View style={styles.headerLeft}>
-          <Text style={styles.nombre}>{producto.name}</Text>
-          <Text style={styles.categoria}>{producto.category}</Text>
+      <View style={styles.body}>
+        {/* ── Encabezado ── */}
+        <View style={styles.header}>
+          <Text style={type.figure}>{producto.name}</Text>
+          {!!categoria && <Text style={type.meta}>{categoria}</Text>}
+          {!!producto.descripcion && <Text style={[type.body, styles.descripcion]}>{producto.descripcion}</Text>}
         </View>
-        <Badge type="activo" value={producto.estatus} />
-      </View>
 
-      {/* Descripción */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Descripción</Text>
-        <Text style={styles.descripcion}>{producto.descripcion}</Text>
-      </View>
+        {/* ── Disponibilidad: un switch en lugar de badge + botón ── */}
+        <Section>
+          <View style={styles.switchRow}>
+            <View style={styles.flex}>
+              <Text style={styles.switchTitle}>{producto.estatus ? 'Disponible' : 'No disponible'}</Text>
+              <Text style={type.caption}>
+                {producto.estatus ? 'Aparece al crear pedidos.' : 'No aparece al crear pedidos.'}
+              </Text>
+            </View>
+            <Switch
+              value={producto.estatus}
+              onValueChange={handleToggleEstatus}
+              disabled={isSaving}
+              trackColor={{ false: colors.neutralBorder, true: colors.successBorder }}
+              thumbColor={producto.estatus ? colors.successText : colors.surface}
+            />
+          </View>
+        </Section>
 
-      {/* Rango de precios */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Precios</Text>
-        <Text style={styles.precioRango}>
-          {minPrecio === maxPrecio
-            ? `$${minPrecio.toLocaleString('es-MX')}`
-            : `$${minPrecio.toLocaleString('es-MX')} — $${maxPrecio.toLocaleString('es-MX')}`}
-        </Text>
-
-        {/* Lista de tamaños */}
-        <View style={styles.sizesList}>
-          {producto.sizes.map((s) => (
-            <View key={s.size} style={styles.sizeRow}>
-              <Text style={styles.sizeNombre}>{s.size}</Text>
-              <Text style={styles.sizePrecio}>${s.price.toLocaleString('es-MX')}</Text>
+        {/* ── Precios ── */}
+        <Section title="Tamaños y precios">
+          {producto.sizes.map((s, idx) => (
+            <View key={s.size} style={[styles.sizeRow, idx > 0 && styles.sizeDivider]}>
+              <Text style={type.body}>{s.size}</Text>
+              <Text style={type.money}>{formatMoney(s.price)}</Text>
             </View>
           ))}
-        </View>
-      </View>
+        </Section>
 
-      {/* Acciones */}
-      <View style={styles.actions}>
-        <TouchableOpacity
-          style={[
-            styles.toggleBtn,
-            producto.estatus ? styles.toggleBtnInactive : styles.toggleBtnActive,
-            isSaving && styles.disabledBtn,
-          ]}
-          onPress={handleToggleEstatus}
-          disabled={isSaving}
-        >
-          <Text style={[
-            styles.toggleBtnText,
-            producto.estatus ? styles.toggleBtnTextInactive : styles.toggleBtnTextActive,
-          ]}>
-            {producto.estatus ? 'Desactivar' : 'Activar'}
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.editBtn, isSaving && styles.disabledBtn]}
+        <Button
+          label="Editar producto"
+          icon="create-outline"
           onPress={() => navigation.navigate('ProductoForm', { id })}
           disabled={isSaving}
-        >
-          <Text style={styles.editBtnText}>Editar</Text>
-        </TouchableOpacity>
+        />
+        <Button
+          label="Eliminar producto"
+          variant="danger"
+          icon="trash-outline"
+          onPress={handleDelete}
+          disabled={isSaving}
+          style={styles.deleteButton}
+        />
       </View>
-
-      <TouchableOpacity
-        style={[styles.deleteBtn, isSaving && styles.disabledBtn]}
-        onPress={handleDelete}
-        disabled={isSaving}
-      >
-        <Text style={styles.deleteBtnText}>Eliminar producto</Text>
-      </TouchableOpacity>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   loader: { flex: 1 },
+  flex: { flex: 1 },
   container: { flex: 1, backgroundColor: colors.background },
-  content: { paddingBottom: 40 },
-  image: { width: '100%', height: 200 },
-  imagePlaceholder: {
-    width: '100%', height: 200,
-    backgroundColor: colors.primaryMuted,
-    justifyContent: 'center', alignItems: 'center',
-  },
-  header: {
-    flexDirection: 'row', justifyContent: 'space-between',
-    alignItems: 'flex-start', padding: 16, paddingBottom: 8,
-  },
-  headerLeft: { flex: 1, marginRight: 10 },
-  nombre: { fontSize: 22, fontWeight: '700', color: colors.textPrimary },
-  categoria: { fontSize: 13, color: colors.textSecondary, marginTop: 2 },
-  section: {
-    marginHorizontal: 16, marginBottom: 12,
-    backgroundColor: colors.surface, borderRadius: 12,
-    borderWidth: 1, borderColor: colors.border, padding: 14,
-  },
-  sectionTitle: {
-    fontSize: 12, fontWeight: '700', color: colors.textMuted,
-    textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 8,
-  },
-  descripcion: { fontSize: 14, color: colors.textSecondary, lineHeight: 21 },
-  precioRango: { fontSize: 20, fontWeight: '700', color: colors.primary, marginBottom: 12 },
-  sizesList: { gap: 6 },
-  sizeRow: {
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    paddingVertical: 7, borderBottomWidth: 1, borderBottomColor: colors.borderLight,
-  },
-  sizeNombre: { fontSize: 14, color: colors.textPrimary },
-  sizePrecio: { fontSize: 14, fontWeight: '700', color: colors.primary },
-  actions: { flexDirection: 'row', gap: 10, marginHorizontal: 16, marginBottom: 10 },
-  toggleBtn: {
-    flex: 1, paddingVertical: 12, borderRadius: 8,
-    borderWidth: 1, alignItems: 'center',
-  },
-  toggleBtnActive: { backgroundColor: colors.successBg, borderColor: colors.successBorder },
-  toggleBtnInactive: { backgroundColor: colors.neutralBg, borderColor: colors.neutralBorder },
-  toggleBtnText: { fontSize: 14, fontWeight: '700' },
-  toggleBtnTextActive: { color: colors.successText },
-  toggleBtnTextInactive: { color: colors.neutralText },
-  editBtn: {
-    flex: 1, backgroundColor: colors.black, borderRadius: 8,
-    paddingVertical: 12, alignItems: 'center',
-  },
-  editBtnText: { color: colors.textOnPrimary, fontWeight: '700', fontSize: 14 },
-  deleteBtn: {
-    marginHorizontal: 16, paddingVertical: 12, borderRadius: 8,
-    borderWidth: 1, borderColor: colors.dangerBorder,
-    backgroundColor: colors.dangerBg, alignItems: 'center',
-  },
-  deleteBtnText: { color: colors.dangerText, fontWeight: '700', fontSize: 14 },
-  disabledBtn: { opacity: 0.4 },
+  content: { paddingBottom: space.xxl },
+  image: { width: '100%', aspectRatio: 16 / 10, backgroundColor: colors.surface },
+  imagePlaceholder: { alignItems: 'center', justifyContent: 'center' },
+  body: { padding: space.lg },
+  header: { gap: space.xs, marginBottom: space.lg },
+  descripcion: { marginTop: space.sm, lineHeight: 24 },
+  switchRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  switchTitle: { ...type.body, fontWeight: '600' },
+  sizeRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: space.md },
+  sizeDivider: { borderTopWidth: 1, borderTopColor: colors.borderLight },
+  deleteButton: { marginTop: space.lg },
 });

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
-  View, Text, TextInput, TouchableOpacity, ScrollView,
+  View, Text, TouchableOpacity, ScrollView,
   StyleSheet, Alert, ActivityIndicator, Modal, FlatList, Image,
 } from 'react-native';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
@@ -8,23 +8,32 @@ import { Ionicons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { getPedido, createPedido, updatePedido } from '../../api/pedidos';
 import { getProductos } from '../../api/productos';
+import Section from '../../components/ui/Section';
+import Chip from '../../components/ui/Chip';
+import Button from '../../components/ui/Button';
+import { Field, Input, inputBox } from '../../components/ui/Field';
 import colors from '../../theme/colors';
+import { fontSize, formatMoney, radius, space, type } from '../../theme/tokens';
 import type {
   Producto, PedidoProductoItem, PedidoEstatus,
-  PedidoPagoEstatus, ProductoSize,
+  PedidoPagoEstatus, PedidoTipoPago, ProductoSize,
 } from '../../types';
 import type { PedidosStackParamList } from '../../navigation/TabNavigator';
 
 type Props = NativeStackScreenProps<PedidosStackParamList, 'PedidoForm'>;
 
-const ESTATUS_PEDIDO: PedidoEstatus[] = ['BACKLOG', 'TODO', 'DONE', 'CANCELED'];
+const ESTATUS_PEDIDO: PedidoEstatus[] = ['TODO', 'DONE', 'CANCELED'];
 const ESTATUS_PAGO: PedidoPagoEstatus[] = ['PENDIENTE', 'ABONADO', 'PAGADO'];
+const TIPO_PAGO: PedidoTipoPago[] = ['EFECTIVO', 'TRANSFERENCIA'];
 
 const ESTATUS_LABEL: Record<PedidoEstatus, string> = {
-  BACKLOG: 'Backlog', TODO: 'Por hacer', DONE: 'Entregado', CANCELED: 'Cancelado', DELETE: 'Eliminado',
+  TODO: 'Por hacer', DONE: 'Entregado', CANCELED: 'Cancelado', DELETE: 'Eliminado',
 };
 const PAGO_LABEL: Record<PedidoPagoEstatus, string> = {
   PENDIENTE: 'Pendiente', ABONADO: 'Abonado', PAGADO: 'Pagado',
+};
+const TIPO_PAGO_LABEL: Record<PedidoTipoPago, string> = {
+  EFECTIVO: 'Efectivo', TRANSFERENCIA: 'Transferencia',
 };
 
 export default function PedidoFormScreen({ route, navigation }: Props) {
@@ -39,8 +48,9 @@ export default function PedidoFormScreen({ route, navigation }: Props) {
   const [lugarEntrega, setLugarEntrega] = useState('');
   const [fechaEntrega, setFechaEntrega] = useState<Date>(new Date());
   const [detalles, setDetalles] = useState('');
-  const [estatus, setEstatus] = useState<PedidoEstatus>('BACKLOG');
+  const [estatus, setEstatus] = useState<PedidoEstatus>('TODO');
   const [estatusPago, setEstatusPago] = useState<PedidoPagoEstatus>('PENDIENTE');
+  const [tipoPago, setTipoPago] = useState<PedidoTipoPago>('EFECTIVO');
   const [items, setItems] = useState<PedidoProductoItem[]>([]);
 
   // Date/time picker
@@ -83,6 +93,7 @@ export default function PedidoFormScreen({ route, navigation }: Props) {
       setDetalles(p.detalles ?? '');
       setEstatus(p.estatus);
       setEstatusPago(p.estatusPago);
+      if (p.tipoPago) setTipoPago(p.tipoPago);
       // Enriquecer cada item con el Producto completo (incluye sizes)
       const enriched = p.productos.map((item) => {
         const full = allProductos.find((pr) => pr.id === item.producto?.id);
@@ -189,6 +200,7 @@ export default function PedidoFormScreen({ route, navigation }: Props) {
       productos: items,
       estatus,
       estatusPago,
+      tipoPago,
       total: calcTotal(items),
     };
 
@@ -215,25 +227,25 @@ export default function PedidoFormScreen({ route, navigation }: Props) {
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      {/* Cliente */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Cliente</Text>
-        <Field label="Nombre *" value={cliente} onChangeText={setCliente} placeholder="Nombre del cliente" />
-        <Field label="Lugar de entrega *" value={lugarEntrega} onChangeText={setLugarEntrega} placeholder="Dirección o referencia" />
-        {/* Selector fecha y hora */}
-        <View style={styles.field}>
-          <Text style={styles.fieldLabel}>Fecha y hora de entrega *</Text>
-          <TouchableOpacity style={styles.dateButton} onPress={openDatePicker}>
-            <Ionicons name="calendar-outline" size={16} color={colors.primary} />
+      {/* ── Entrega ── */}
+      <Section title="Entrega">
+        <Field label="Cliente" required>
+          <Input value={cliente} onChangeText={setCliente} placeholder="Nombre del cliente" autoCapitalize="words" />
+        </Field>
+        <Field label="Lugar de entrega" required>
+          <Input value={lugarEntrega} onChangeText={setLugarEntrega} placeholder="Dirección o referencia" />
+        </Field>
+        <Field label="Fecha y hora" required>
+          <TouchableOpacity style={styles.dateButton} onPress={openDatePicker} accessibilityRole="button">
+            <Ionicons name="calendar-outline" size={18} color={colors.textSecondary} />
             <Text style={styles.dateButtonText}>
-              {fechaEntrega.toLocaleString('es-MX', {
-                day: '2-digit', month: 'long', year: 'numeric',
-                hour: '2-digit', minute: '2-digit',
-              })}
+              {fechaEntrega.toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric', month: 'long' })}
+              {', '}
+              {fechaEntrega.toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' })}
             </Text>
-            <Ionicons name="chevron-forward-outline" size={14} color={colors.textMuted} />
+            <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
           </TouchableOpacity>
-        </View>
+        </Field>
 
         {showPicker && (
           <DateTimePicker
@@ -244,81 +256,55 @@ export default function PedidoFormScreen({ route, navigation }: Props) {
             minimumDate={new Date()}
           />
         )}
-        <Field label="Notas adicionales" value={detalles} onChangeText={setDetalles} placeholder="Instrucciones especiales..." multiline />
-      </View>
+        <Field label="Notas">
+          <Input value={detalles} onChangeText={setDetalles} placeholder="Instrucciones especiales, dedicatoria, alergias…" multiline />
+        </Field>
+      </Section>
 
-      {/* Estatus */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Estatus del pedido</Text>
-        <View style={styles.chipsRow}>
-          {ESTATUS_PEDIDO.map((e) => (
-            <TouchableOpacity
-              key={e}
-              style={[styles.chip, estatus === e && styles.chipActive]}
-              onPress={() => setEstatus(e)}
-            >
-              <Text style={[styles.chipText, estatus === e && styles.chipTextActive]}>
-                {ESTATUS_LABEL[e]}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-
-        <Text style={[styles.sectionTitle, { marginTop: 14 }]}>Estatus de pago</Text>
-        <View style={styles.chipsRow}>
-          {ESTATUS_PAGO.map((e) => (
-            <TouchableOpacity
-              key={e}
-              style={[styles.chip, estatusPago === e && styles.chipActive]}
-              onPress={() => setEstatusPago(e)}
-            >
-              <Text style={[styles.chipText, estatusPago === e && styles.chipTextActive]}>
-                {PAGO_LABEL[e]}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-      </View>
-
-      {/* Productos */}
-      <View style={styles.section}>
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Productos</Text>
-          <TouchableOpacity onPress={() => setShowProductos(true)} style={styles.addBtn}>
-            <Text style={styles.addBtnText}>+ Agregar</Text>
+      {/* ── Productos ── */}
+      <Section
+        title="Productos"
+        aside={
+          <TouchableOpacity onPress={() => setShowProductos(true)} style={styles.addBtn} accessibilityRole="button">
+            <Ionicons name="add" size={18} color={colors.primary} />
+            <Text style={styles.addBtnText}>Agregar</Text>
           </TouchableOpacity>
-        </View>
-
+        }
+      >
         {items.length === 0 ? (
-          <Text style={styles.emptyItems}>Ningún producto agregado.</Text>
+          <TouchableOpacity style={styles.emptyItems} onPress={() => setShowProductos(true)}>
+            <Ionicons name="bag-add-outline" size={24} color={colors.textMuted} />
+            <Text style={type.meta}>Agrega al menos un producto.</Text>
+          </TouchableOpacity>
         ) : (
           items.map((item, idx) => {
             const producto = item.producto;
             const currentSize = item.size?.size;
             return (
-              <View key={item.id ?? idx} style={styles.itemRow}>
-
-                {/* Imagen */}
+              <View key={item.id ?? idx} style={[styles.itemRow, idx > 0 && styles.itemDivider]}>
                 {producto?.imagen ? (
-                  <Image
-                    source={{ uri: producto.imagen }}
-                    style={styles.itemThumb}
-                    resizeMode="cover"
-                  />
+                  <Image source={{ uri: producto.imagen }} style={styles.thumb} resizeMode="cover" />
                 ) : (
-                  <View style={[styles.itemThumb, styles.itemThumbPlaceholder]} />
+                  <View style={[styles.thumb, styles.thumbPlaceholder]}>
+                    <Ionicons name="image-outline" size={18} color={colors.textMuted} />
+                  </View>
                 )}
 
-                {/* Info + controles */}
                 <View style={styles.itemInfo}>
                   <View style={styles.itemTopRow}>
-                    <Text style={styles.itemNombre} numberOfLines={1}>{producto?.name ?? '—'}</Text>
-                    <Text style={styles.itemSubtotal}>${item.subtotal.toLocaleString('es-MX')}</Text>
+                    <Text style={styles.itemNombre} numberOfLines={1}>{producto?.name ?? 'Producto'}</Text>
+                    <Text style={type.money}>{formatMoney(item.subtotal)}</Text>
                   </View>
 
                   {/* Tamaños */}
                   {producto?.sizes && producto.sizes.length > 0 && (
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.sizesRow}>
+                    // Sin "handled", el primer toque solo quita el foco del campo de texto y no cambia el tamaño
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      keyboardShouldPersistTaps="handled"
+                      contentContainerStyle={styles.sizesRow}
+                    >
                       {producto.sizes.map((s) => {
                         const isActive = currentSize === s.size;
                         return (
@@ -326,15 +312,10 @@ export default function PedidoFormScreen({ route, navigation }: Props) {
                             key={s.size}
                             style={[styles.sizeChip, isActive && styles.sizeChipActive]}
                             onPress={() => changeSize(idx, s)}
+                            accessibilityState={{ selected: isActive }}
                           >
-                            {isActive && (
-                              <Ionicons name="checkmark" size={11} color={colors.textOnPrimary} />
-                            )}
                             <Text style={[styles.sizeChipText, isActive && styles.sizeChipTextActive]}>
-                              {s.size}
-                            </Text>
-                            <Text style={[styles.sizeChipPrice, isActive && styles.sizeChipPriceActive]}>
-                              ${s.price.toLocaleString('es-MX')}
+                              {s.size} · {formatMoney(s.price)}
                             </Text>
                           </TouchableOpacity>
                         );
@@ -343,17 +324,24 @@ export default function PedidoFormScreen({ route, navigation }: Props) {
                   )}
 
                   {/* Cantidad */}
-                  <View style={styles.itemControls}>
-                    <TouchableOpacity style={styles.qtyBtn} onPress={() => changeQuantity(idx, item.cantidad - 1)}>
-                      <Text style={styles.qtyBtnText}>−</Text>
+                  <View style={styles.qtyRow}>
+                    <TouchableOpacity
+                      style={styles.qtyBtn}
+                      onPress={() => changeQuantity(idx, item.cantidad - 1)}
+                      accessibilityLabel={item.cantidad === 1 ? 'Quitar producto' : 'Restar uno'}
+                    >
+                      <Ionicons name={item.cantidad === 1 ? 'trash-outline' : 'remove'} size={16} color={colors.textPrimary} />
                     </TouchableOpacity>
                     <Text style={styles.qty}>{item.cantidad}</Text>
-                    <TouchableOpacity style={styles.qtyBtn} onPress={() => changeQuantity(idx, item.cantidad + 1)}>
-                      <Text style={styles.qtyBtnText}>+</Text>
+                    <TouchableOpacity
+                      style={styles.qtyBtn}
+                      onPress={() => changeQuantity(idx, item.cantidad + 1)}
+                      accessibilityLabel="Sumar uno"
+                    >
+                      <Ionicons name="add" size={16} color={colors.textPrimary} />
                     </TouchableOpacity>
                   </View>
                 </View>
-
               </View>
             );
           })
@@ -361,53 +349,88 @@ export default function PedidoFormScreen({ route, navigation }: Props) {
 
         {items.length > 0 && (
           <View style={styles.totalRow}>
-            <Text style={styles.totalLabel}>Total</Text>
-            <Text style={styles.totalValue}>${total.toLocaleString('es-MX')}</Text>
+            <Text style={type.section}>Total</Text>
+            <Text style={type.title}>{formatMoney(total)}</Text>
           </View>
         )}
-      </View>
+      </Section>
 
-      {/* Guardar */}
-      <TouchableOpacity
-        style={[styles.saveBtn, isSaving && styles.saveBtnDisabled]}
+      {/* ── Pago ── */}
+      <Section title="Pago">
+        <Field label="Método">
+          <View style={styles.chipsRow}>
+            {TIPO_PAGO.map((t) => (
+              <Chip key={t} label={TIPO_PAGO_LABEL[t]} selected={tipoPago === t} onPress={() => setTipoPago(t)} />
+            ))}
+          </View>
+        </Field>
+        {/* Al crear, la API fuerza el pago en "Pendiente"; los abonos se registran desde el detalle */}
+        {isEdit ? (
+          <Field label="Estatus de pago">
+            <View style={styles.chipsRow}>
+              {ESTATUS_PAGO.map((e) => (
+                <Chip key={e} label={PAGO_LABEL[e]} selected={estatusPago === e} onPress={() => setEstatusPago(e)} />
+              ))}
+            </View>
+          </Field>
+        ) : (
+          <Text style={type.caption}>Los abonos se registran desde el pedido, una vez creado.</Text>
+        )}
+      </Section>
+
+      {/* ── Estatus: al crear, la API siempre lo deja en "Por hacer" ── */}
+      {isEdit && (
+        <Section title="Estatus del pedido">
+          <View style={styles.chipsRow}>
+            {ESTATUS_PEDIDO.map((e) => (
+              <Chip key={e} label={ESTATUS_LABEL[e]} selected={estatus === e} onPress={() => setEstatus(e)} />
+            ))}
+          </View>
+        </Section>
+      )}
+
+      <Button
+        label={isEdit ? 'Guardar cambios' : 'Crear pedido'}
         onPress={handleSave}
-        disabled={isSaving}
-      >
-        {isSaving
-          ? <ActivityIndicator color={colors.textOnPrimary} />
-          : <Text style={styles.saveBtnText}>{isEdit ? 'Guardar cambios' : 'Crear pedido'}</Text>
-        }
-      </TouchableOpacity>
+        loading={isSaving}
+        style={styles.saveBtn}
+      />
 
-      {/* Modal selector de productos */}
+      {/* ── Modal: elegir producto ── */}
       <Modal visible={showProductos} animationType="slide" onRequestClose={() => setShowProductos(false)}>
         <View style={styles.modal}>
           <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>Seleccionar producto</Text>
-            <TouchableOpacity onPress={() => setShowProductos(false)}>
-              <Text style={styles.modalClose}>✕</Text>
+            <Text style={type.title}>Agregar producto</Text>
+            <TouchableOpacity
+              onPress={() => setShowProductos(false)}
+              style={styles.modalClose}
+              accessibilityRole="button"
+              accessibilityLabel="Cerrar"
+            >
+              <Ionicons name="close" size={24} color={colors.textPrimary} />
             </TouchableOpacity>
           </View>
           <FlatList
             data={productos}
             keyExtractor={(p) => p.id}
+            contentContainerStyle={styles.modalList}
+            ItemSeparatorComponent={() => <View style={styles.modalSeparator} />}
             renderItem={({ item }) => (
               <TouchableOpacity style={styles.modalItem} onPress={() => addProducto(item)}>
                 {item.imagen ? (
-                  <Image
-                    source={{ uri: item.imagen }}
-                    style={styles.modalItemThumb}
-                    resizeMode="cover"
-                  />
+                  <Image source={{ uri: item.imagen }} style={styles.thumb} resizeMode="cover" />
                 ) : (
-                  <View style={[styles.modalItemThumb, styles.modalItemThumbPlaceholder]} />
+                  <View style={[styles.thumb, styles.thumbPlaceholder]}>
+                    <Ionicons name="image-outline" size={18} color={colors.textMuted} />
+                  </View>
                 )}
-                <View style={styles.modalItemInfo}>
-                  <Text style={styles.modalItemName}>{item.name}</Text>
-                  <Text style={styles.modalItemPrice}>
-                    desde ${Math.min(...item.sizes.map((s) => s.price)).toLocaleString('es-MX')}
+                <View style={styles.itemInfo}>
+                  <Text style={styles.itemNombre}>{item.name}</Text>
+                  <Text style={type.meta}>
+                    Desde {formatMoney(Math.min(...item.sizes.map((s) => s.price)))}
                   </Text>
                 </View>
+                <Ionicons name="add-circle-outline" size={24} color={colors.primary} />
               </TouchableOpacity>
             )}
           />
@@ -417,168 +440,89 @@ export default function PedidoFormScreen({ route, navigation }: Props) {
   );
 }
 
-function Field({
-  label, value, onChangeText, placeholder, keyboardType, multiline,
-}: {
-  label: string; value: string; onChangeText: (t: string) => void;
-  placeholder?: string; keyboardType?: 'numeric'; multiline?: boolean;
-}) {
-  return (
-    <View style={styles.field}>
-      <Text style={styles.fieldLabel}>{label}</Text>
-      <TextInput
-        style={[styles.input, multiline && styles.inputMulti]}
-        value={value}
-        onChangeText={onChangeText}
-        placeholder={placeholder}
-        placeholderTextColor={colors.textMuted}
-        keyboardType={keyboardType ?? 'default'}
-        multiline={multiline}
-      />
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   loader: { flex: 1 },
   container: { flex: 1, backgroundColor: colors.background },
-  content: { padding: 16, paddingBottom: 40 },
-  section: {
-    backgroundColor: colors.surface,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: 14,
-    marginBottom: 12,
-  },
-  sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  sectionTitle: {
-    fontSize: 12, fontWeight: '700', color: colors.textMuted,
-    textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 10,
-  },
-  field: { marginBottom: 12 },
-  fieldLabel: { fontSize: 13, fontWeight: '600', color: colors.textSecondary, marginBottom: 5 },
+  content: { padding: space.lg, paddingBottom: space.xxl },
   dateButton: {
+    ...inputBox,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    backgroundColor: colors.surfaceMuted,
+    gap: space.sm,
+  },
+  dateButtonText: { flex: 1, fontSize: fontSize.md, color: colors.textPrimary },
+  chipsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  addBtn: { flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingVertical: space.xs },
+  addBtnText: { color: colors.primary, fontWeight: '600', fontSize: fontSize.md },
+  emptyItems: {
+    alignItems: 'center',
+    gap: space.sm,
+    paddingVertical: space.xl,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: colors.border,
+  },
+  // ── Producto en el pedido ──
+  itemRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md, paddingVertical: space.md },
+  itemDivider: { borderTopWidth: 1, borderTopColor: colors.borderLight },
+  thumb: { width: 48, height: 48, borderRadius: radius.sm, backgroundColor: colors.background },
+  thumbPlaceholder: { alignItems: 'center', justifyContent: 'center' },
+  itemInfo: { flex: 1, gap: space.sm },
+  itemTopRow: { flexDirection: 'row', alignItems: 'baseline', gap: space.sm },
+  itemNombre: { flex: 1, fontSize: fontSize.md, fontWeight: '600', color: colors.textPrimary },
+  sizesRow: { gap: space.sm },
+  sizeChip: {
+    paddingHorizontal: space.md,
+    paddingVertical: space.xs + 2,
+    borderRadius: radius.pill,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 11,
+    backgroundColor: colors.surface,
   },
-  dateButtonText: {
-    flex: 1,
-    fontSize: 14,
-    color: colors.textPrimary,
+  sizeChipActive: { backgroundColor: colors.textPrimary, borderColor: colors.textPrimary },
+  sizeChipText: { fontSize: fontSize.sm, color: colors.textSecondary },
+  sizeChipTextActive: { color: colors.textOnPrimary, fontWeight: '600' },
+  qtyRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  qtyBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  input: {
-    backgroundColor: colors.surfaceMuted, borderWidth: 1, borderColor: colors.border,
-    borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10,
-    fontSize: 14, color: colors.textPrimary,
-  },
-  inputMulti: { minHeight: 70, textAlignVertical: 'top' },
-  chipsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: {
-    paddingHorizontal: 12, paddingVertical: 7, borderRadius: 20,
-    backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border,
-  },
-  chipActive: { backgroundColor: colors.primaryMuted, borderColor: colors.primary },
-  chipText: { fontSize: 13, color: colors.textSecondary },
-  chipTextActive: { color: colors.primary, fontWeight: '600' },
-  addBtn: {
-    backgroundColor: colors.primaryMuted, borderRadius: 8,
-    paddingHorizontal: 12, paddingVertical: 6,
-  },
-  addBtnText: { color: colors.primary, fontWeight: '700', fontSize: 13 },
-  emptyItems: { color: colors.textMuted, fontSize: 13, textAlign: 'center', paddingVertical: 12 },
-  itemRow: {
+  qty: { fontSize: fontSize.md, fontWeight: '600', color: colors.textPrimary, minWidth: 24, textAlign: 'center' },
+  totalRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    paddingVertical: 10,
+    justifyContent: 'space-between',
+    alignItems: 'baseline',
+    marginTop: space.sm,
+    paddingTop: space.md,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  saveBtn: { marginTop: space.sm },
+  // ── Modal ──
+  modal: { flex: 1, backgroundColor: colors.surface },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: space.lg,
+    paddingVertical: space.md,
     borderBottomWidth: 1,
     borderBottomColor: colors.borderLight,
-    gap: 10,
   },
-  itemThumb: {
-    width: 56,
-    height: 56,
-    borderRadius: 8,
-    marginTop: 2,
-  },
-  itemThumbPlaceholder: {
-    backgroundColor: colors.border,
-  },
-  itemInfo: { flex: 1, gap: 4 },
-  itemTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  itemNombre: { flex: 1, fontSize: 14, fontWeight: '600', color: colors.textPrimary },
-  sizesRow: { marginTop: 0 },
-  sizeChip: {
-    flexDirection: 'row', alignItems: 'center', gap: 3,
-    paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8,
-    borderWidth: 1, borderColor: colors.border, marginRight: 6,
-    backgroundColor: colors.surface,
-  },
-  sizeChipActive: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
-  },
-  sizeChipText: { fontSize: 12, color: colors.textSecondary },
-  sizeChipTextActive: { color: colors.textOnPrimary, fontWeight: '700' },
-  sizeChipPrice: { fontSize: 11, color: colors.textMuted },
-  sizeChipPriceActive: { color: colors.textOnPrimary, opacity: 0.85 },
-  itemControls: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  qtyBtn: {
-    width: 28, height: 28, borderRadius: 6, backgroundColor: colors.neutralBg,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  qtyBtnText: { fontSize: 16, fontWeight: '700', color: colors.textPrimary },
-  qty: { fontSize: 14, fontWeight: '700', color: colors.textPrimary, minWidth: 20, textAlign: 'center' },
-  itemSubtotal: { fontSize: 14, fontWeight: '700', color: colors.primary },
-  totalRow: {
-    flexDirection: 'row', justifyContent: 'space-between', marginTop: 10,
-    paddingTop: 8, borderTopWidth: 1, borderTopColor: colors.border,
-  },
-  totalLabel: { fontSize: 15, fontWeight: '700', color: colors.textPrimary },
-  totalValue: { fontSize: 18, fontWeight: '700', color: colors.primary },
-  saveBtn: {
-    backgroundColor: colors.black, borderRadius: 8,
-    paddingVertical: 14, alignItems: 'center', marginTop: 4,
-  },
-  saveBtnDisabled: { opacity: 0.6 },
-  saveBtnText: { color: colors.textOnPrimary, fontWeight: '700', fontSize: 16 },
-  modal: { flex: 1, backgroundColor: colors.background },
-  modalHeader: {
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    padding: 16, backgroundColor: colors.primary,
-  },
-  modalTitle: { fontSize: 17, fontWeight: '700', color: colors.textOnPrimary },
-  modalClose: { fontSize: 20, color: colors.textOnPrimary, fontWeight: '700' },
+  modalClose: { padding: space.xs },
+  modalList: { paddingVertical: space.sm },
   modalItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.borderLight,
+    gap: space.md,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.md,
   },
-  modalItemThumb: {
-    width: 44,
-    height: 44,
-    borderRadius: 8,
-  },
-  modalItemThumbPlaceholder: {
-    backgroundColor: colors.border,
-  },
-  modalItemInfo: { flex: 1 },
-  modalItemName: { fontSize: 15, fontWeight: '600', color: colors.textPrimary },
-  modalItemPrice: { fontSize: 13, color: colors.primary, fontWeight: '700', marginTop: 2 },
+  modalSeparator: { height: 1, backgroundColor: colors.borderLight, marginLeft: space.lg + 48 + space.md },
 });

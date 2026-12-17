@@ -128,7 +128,7 @@ dulces-momentos/
 - Interceptor 401 en Axios: limpia sesión y redirige a Login
 
 ### Pedidos
-- Listado con filtros por estatus (`BACKLOG`, `TODO`, `DONE`, `CANCELED`) y rango de fechas
+- Listado con filtros por estatus (`TODO`, `DONE`, `CANCELED`) y rango de fechas
 - Panel de filtros colapsable
 - Búsqueda por nombre de cliente
 - Detalle del pedido: productos con imagen, badges de estatus/pago, acciones de cambio de estado
@@ -160,6 +160,22 @@ npm run android    # Inicia directamente en emulador/dispositivo Android
 npm run ios        # Inicia en simulador iOS (requiere macOS)
 npm run web        # Inicia en navegador (modo web experimental)
 ```
+
+---
+
+## Variables de entorno en EAS Build
+
+`eas.json` no guarda valores: cada perfil (`dev`, `preview`, `production`) toma los `EXPO_PUBLIC_*` de las variables de entorno de EAS de su entorno (`development`, `preview`, `production`). Sin ellas el build sale sin configuración de Firebase y el login no funciona.
+
+Variables que usa la app: `EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_FIREBASE_API_KEY`, `EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN`, `EXPO_PUBLIC_FIREBASE_PROJECT_ID`, `EXPO_PUBLIC_FIREBASE_APP_ID`.
+
+```bash
+# Una vez por variable y entorno (los EXPO_PUBLIC_* van en el bundle: visibility plaintext)
+npx eas-cli env:create --environment production --name EXPO_PUBLIC_API_URL --value https://services.sweetmoments.mx/api --visibility plaintext
+npx eas-cli env:list production   # revisar antes de compilar
+```
+
+Para desarrollo local se usa `.env.local` (no se sube a git).
 
 ---
 

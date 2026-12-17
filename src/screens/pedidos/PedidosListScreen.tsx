@@ -9,7 +9,12 @@ import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { usePedidos } from '../../hooks/usePedidos';
 import PedidoCard from '../../components/pedidos/PedidoCard';
+import Chip from '../../components/ui/Chip';
+import Fab, { FAB_CLEARANCE } from '../../components/ui/Fab';
+import EmptyState from '../../components/ui/EmptyState';
+import { inputBox } from '../../components/ui/Field';
 import colors from '../../theme/colors';
+import { fontSize, radius, space, type } from '../../theme/tokens';
 import type { PedidoEstatus } from '../../types';
 import type { PedidosStackParamList } from '../../navigation/TabNavigator';
 
@@ -31,7 +36,6 @@ type Props = NativeStackScreenProps<PedidosStackParamList, 'PedidosList'>;
 
 const FILTROS: { label: string; value: PedidoEstatus | undefined }[] = [
   { label: 'Todos', value: undefined },
-  { label: 'Backlog', value: 'BACKLOG' },
   { label: 'Por hacer', value: 'TODO' },
   { label: 'Entregados', value: 'DONE' },
   { label: 'Cancelados', value: 'CANCELED' },
@@ -99,86 +103,71 @@ export default function PedidosListScreen({ navigation }: Props) {
 
   return (
     <View style={styles.container}>
-      {/* Buscador */}
-      <View style={styles.searchContainer}>
-        <TextInput
-          style={styles.search}
-          placeholder="Buscar cliente..."
-          placeholderTextColor={colors.textMuted}
-          value={busqueda}
-          onChangeText={setBusqueda}
-        />
-      </View>
-
-      {/* ── Barra de filtros (toggle) ── */}
-      <TouchableOpacity
-        style={styles.filtrosToggle}
-        onPress={() => setShowFiltros((v) => !v)}
-        activeOpacity={0.75}
-      >
-        <View style={styles.filtrosToggleLeft}>
-          <Ionicons name="options-outline" size={16} color={filtrosActivos > 0 ? colors.primary : colors.textSecondary} />
-          <Text style={[styles.filtrosToggleText, filtrosActivos > 0 && styles.filtrosToggleTextActive]}>
-            Filtros
-          </Text>
+      {/* ── Buscador + botón de filtros ── */}
+      <View style={styles.toolbar}>
+        <View style={styles.search}>
+          <Ionicons name="search" size={18} color={colors.textMuted} />
+          <TextInput
+            style={styles.searchInput}
+            placeholder="Buscar por cliente"
+            placeholderTextColor={colors.textMuted}
+            value={busqueda}
+            onChangeText={setBusqueda}
+            returnKeyType="search"
+          />
+        </View>
+        <TouchableOpacity
+          style={[styles.filtrosBtn, (showFiltros || filtrosActivos > 0) && styles.filtrosBtnActive]}
+          onPress={() => setShowFiltros((v) => !v)}
+          activeOpacity={0.75}
+          accessibilityRole="button"
+          accessibilityLabel={`Filtros${filtrosActivos ? `, ${filtrosActivos} activos` : ''}`}
+        >
+          <Ionicons
+            name="options-outline"
+            size={20}
+            color={showFiltros || filtrosActivos > 0 ? colors.textOnPrimary : colors.textPrimary}
+          />
           {filtrosActivos > 0 && (
-            <View style={styles.badge}>
-              <Text style={styles.badgeText}>{filtrosActivos}</Text>
+            <View style={styles.contador}>
+              <Text style={styles.contadorText}>{filtrosActivos}</Text>
             </View>
           )}
-        </View>
-        <Ionicons
-          name={showFiltros ? 'chevron-up-outline' : 'chevron-down-outline'}
-          size={16}
-          color={colors.textSecondary}
-        />
-      </TouchableOpacity>
+        </TouchableOpacity>
+      </View>
 
-      {/* ── Panel colapsable ── */}
+      {/* ── Panel de filtros ── */}
       {showFiltros && (
         <View style={styles.filtrosPanel}>
-          {/* Rango de fecha */}
-          <Text style={styles.filtroLabel}>Fecha de entrega</Text>
-          <View style={styles.fechaRow}>
-            <Ionicons name="calendar-outline" size={15} color={colors.textSecondary} />
-            <TouchableOpacity
-              style={[styles.fechaBtn, fechaDesde && styles.fechaBtnActive]}
-              onPress={() => openPicker('desde')}
-            >
-              <Text style={[styles.fechaBtnText, fechaDesde && styles.fechaBtnTextActive]}>
-                {fechaDesde ? toDisplayDate(fechaDesde) : 'Desde'}
-              </Text>
-            </TouchableOpacity>
-            <Text style={styles.fechaSep}>—</Text>
-            <TouchableOpacity
-              style={[styles.fechaBtn, fechaHasta && styles.fechaBtnActive]}
-              onPress={() => openPicker('hasta')}
-            >
-              <Text style={[styles.fechaBtnText, fechaHasta && styles.fechaBtnTextActive]}>
-                {fechaHasta ? toDisplayDate(fechaHasta) : 'Hasta'}
-              </Text>
-            </TouchableOpacity>
-            {hayFiltroFecha && (
-              <TouchableOpacity onPress={limpiarFechas} style={styles.fechaClear}>
-                <Ionicons name="close-circle" size={18} color={colors.textMuted} />
-              </TouchableOpacity>
-            )}
+          <Text style={type.label}>Estatus</Text>
+          <View style={styles.chipsRow}>
+            {FILTROS.map((f) => (
+              <Chip
+                key={String(f.value)}
+                label={f.label}
+                selected={estatusFiltro === f.value}
+                onPress={() => setEstatusFiltro(f.value)}
+              />
+            ))}
           </View>
 
-          {/* Estatus */}
-          <Text style={[styles.filtroLabel, { marginTop: 12 }]}>Estatus</Text>
-          <View style={styles.filtrosRow}>
-            {FILTROS.map((f) => (
-              <TouchableOpacity
-                key={String(f.value)}
-                style={[styles.chip, estatusFiltro === f.value && styles.chipActive]}
-                onPress={() => setEstatusFiltro(f.value)}
-              >
-                <Text style={[styles.chipText, estatusFiltro === f.value && styles.chipTextActive]}>
-                  {f.label}
-                </Text>
+          <Text style={[type.label, styles.panelGap]}>Fecha de entrega</Text>
+          <View style={styles.chipsRow}>
+            <Chip
+              label={fechaDesde ? `Desde ${toDisplayDate(fechaDesde)}` : 'Desde'}
+              selected={!!fechaDesde}
+              onPress={() => openPicker('desde')}
+            />
+            <Chip
+              label={fechaHasta ? `Hasta ${toDisplayDate(fechaHasta)}` : 'Hasta'}
+              selected={!!fechaHasta}
+              onPress={() => openPicker('hasta')}
+            />
+            {hayFiltroFecha && (
+              <TouchableOpacity onPress={limpiarFechas} style={styles.limpiar} accessibilityRole="button">
+                <Text style={styles.limpiarText}>Quitar fechas</Text>
               </TouchableOpacity>
-            ))}
+            )}
           </View>
         </View>
       )}
@@ -196,7 +185,12 @@ export default function PedidosListScreen({ navigation }: Props) {
       {isLoading ? (
         <ActivityIndicator style={styles.loader} size="large" color={colors.primary} />
       ) : error ? (
-        <Text style={styles.error}>{error}</Text>
+        <EmptyState
+          icon="cloud-offline-outline"
+          tone="error"
+          title="No se pudieron cargar los pedidos"
+          hint="Revisa tu conexión y desliza hacia abajo para reintentar."
+        />
       ) : (
         <FlatList
           data={pedidosFiltrados}
@@ -218,146 +212,84 @@ export default function PedidosListScreen({ navigation }: Props) {
               : null
           }
           ListEmptyComponent={
-            <Text style={styles.empty}>No hay pedidos.</Text>
+            busqueda.trim() || filtrosActivos > 0 ? (
+              <EmptyState
+                icon="search-outline"
+                title="Ningún pedido coincide"
+                hint="Cambia la búsqueda o quita filtros."
+              />
+            ) : (
+              <EmptyState
+                icon="clipboard-outline"
+                title="Aún no hay pedidos"
+                hint="Toca «Nuevo pedido» para registrar el primero."
+              />
+            )
           }
         />
       )}
 
-      {/* Botón nuevo */}
-      <TouchableOpacity
-        style={styles.fab}
-        onPress={() => navigation.navigate('PedidoForm', {})}
-        activeOpacity={0.85}
-      >
-        <Text style={styles.fabText}>+ Nuevo</Text>
-      </TouchableOpacity>
+      <Fab label="Nuevo pedido" onPress={() => navigation.navigate('PedidoForm', {})} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
-  searchContainer: { padding: 12, paddingBottom: 5 },
-  search: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    fontSize: 14,
-    color: colors.textPrimary,
+  // ── Barra superior ──
+  toolbar: {
+    flexDirection: 'row',
+    gap: space.sm,
+    paddingHorizontal: space.lg,
+    paddingTop: space.md,
+    paddingBottom: space.sm,
   },
-  // ── Toggle bar ──
-  filtrosToggle: {
+  search: {
+    ...inputBox,
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    marginHorizontal: 12,
-    marginBottom: 6,
-    backgroundColor: colors.surface,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: colors.border,
+    gap: space.sm,
   },
-  filtrosToggleLeft: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  filtrosToggleText: { fontSize: 14, color: colors.textSecondary, fontWeight: '500' },
-  filtrosToggleTextActive: { color: colors.primary, fontWeight: '600' },
-  badge: {
-    backgroundColor: colors.primary,
-    borderRadius: 10,
-    minWidth: 18,
-    height: 18,
+  searchInput: { flex: 1, fontSize: fontSize.md, color: colors.textPrimary, paddingVertical: 0 },
+  filtrosBtn: {
+    ...inputBox,
+    width: 48,
+    paddingHorizontal: 0,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 4,
   },
-  badgeText: { fontSize: 11, color: colors.textOnPrimary, fontWeight: '700' },
-  // ── Panel colapsable ──
-  filtrosPanel: {
-    marginHorizontal: 12,
-    marginBottom: 6,
-    backgroundColor: colors.surface,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: 12,
-  },
-  filtroLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: colors.textMuted,
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
-    marginBottom: 8,
-  },
-  filtrosRow: {
-    flexDirection: 'row',
-    gap: 8,
-    flexWrap: 'wrap',
-  },
-  chip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 20,
-    backgroundColor: colors.surfaceMuted,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  chipActive: {
-    backgroundColor: colors.primaryMuted,
-    borderColor: colors.primary,
-  },
-  chipText: { fontSize: 13, color: colors.textSecondary },
-  chipTextActive: { color: colors.primary, fontWeight: '600' },
-  fechaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  fechaBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surfaceMuted,
-  },
-  fechaBtnActive: {
-    borderColor: colors.primary,
-    backgroundColor: colors.primaryMuted,
-  },
-  fechaBtnText: {
-    fontSize: 13,
-    color: colors.textSecondary,
-  },
-  fechaBtnTextActive: {
-    color: colors.primary,
-    fontWeight: '600',
-  },
-  fechaSep: {
-    fontSize: 13,
-    color: colors.textMuted,
-  },
-  fechaClear: {
-    marginLeft: 2,
-  },
-  list: { padding: 12 },
-  loader: { flex: 1 },
-  footerLoader: { paddingVertical: 16 },
-  error: { textAlign: 'center', marginTop: 40, color: colors.dangerText },
-  empty: { textAlign: 'center', marginTop: 40, color: colors.textMuted },
-  fab: {
+  filtrosBtnActive: { backgroundColor: colors.textPrimary, borderColor: colors.textPrimary },
+  contador: {
     position: 'absolute',
-    bottom: 20,
-    right: 16,
-    backgroundColor: colors.black,
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderRadius: 24,
-    elevation: 4,
+    top: -6,
+    right: -6,
+    minWidth: 20,
+    height: 20,
+    borderRadius: radius.pill,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: space.xs,
   },
-  fabText: { color: colors.textOnPrimary, fontWeight: '700', fontSize: 15 },
+  contadorText: { fontSize: fontSize.xs, color: colors.textOnPrimary, fontWeight: '700' },
+  // ── Panel de filtros ──
+  filtrosPanel: {
+    marginHorizontal: space.lg,
+    marginBottom: space.sm,
+    padding: space.lg,
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+    gap: space.sm,
+  },
+  panelGap: { marginTop: space.sm },
+  chipsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, alignItems: 'center' },
+  limpiar: { paddingHorizontal: space.sm, paddingVertical: space.sm },
+  limpiarText: { fontSize: fontSize.sm, color: colors.primary, fontWeight: '600' },
+  // ── Lista ──
+  list: { paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: FAB_CLEARANCE },
+  loader: { flex: 1 },
+  footerLoader: { paddingVertical: space.lg },
 });

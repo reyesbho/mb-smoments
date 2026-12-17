@@ -2,7 +2,7 @@
   "expo": {
     "name": "Dulces Momentos",
     "slug": "dulces-momentos",
-    "version": "1.0.0",
+    "version": "1.0.3",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -11,17 +11,23 @@
         "expo-build-properties",
         {
           "android": {
-            "kotlinVersion": "1.9.25"
+            "compileSdkVersion": 36,
+            "targetSdkVersion": 36,
+            "enableProguardInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true
           }
         }
       ],
       [
         "expo-image-picker",
         {
-          "photosPermission": "Necesitamos acceso a tu galería para subir imágenes de productos."
+          "photosPermission": "Necesitamos acceso a tu galería para subir imágenes de productos.",
+          "cameraPermission": "Necesitamos acceso a tu cámara para tomar fotos de productos."
         }
       ],
-      "@react-native-community/datetimepicker"
+      "@react-native-community/datetimepicker",
+      "expo-font",
+      "expo-asset"
     ],
     "splash": {
       "image": "./assets/splash-icon.png",
@@ -33,15 +39,17 @@
     },
     "android": {
       "package": "com.dulcesmoment.app",
+      "versionCode": 3,
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#FFF8EB",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
       "permissions": [
-        "android.permission.RECORD_AUDIO"
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.CAMERA"
       ]
     },
     "web": {
