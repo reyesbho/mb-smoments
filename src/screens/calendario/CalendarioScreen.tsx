@@ -9,7 +9,9 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { getPedidos } from '../../api/pedidos';
 import { tsToDate } from '../../types';
 import Badge from '../../components/ui/Badge';
+import EmptyState from '../../components/ui/EmptyState';
 import colors from '../../theme/colors';
+import { fonts, fontSize, formatMoney, radius, space, type } from '../../theme/tokens';
 import type { Pedido } from '../../types';
 import type { CalendarioStackParamList } from '../../navigation/TabNavigator';
 
@@ -84,7 +86,8 @@ export default function CalendarioScreen({ navigation }: Props) {
         .map(([key, peds]) => ({
           dateKey: key,
           date: parseDayKey(key),
-          pedidos: peds.sort((a, b) => a.cliente.localeCompare(b.cliente)),
+          // Dentro del día, en el orden en que se entregan
+          pedidos: peds.sort((a, b) => tsToDate(a.fechaEntrega).getTime() - tsToDate(b.fechaEntrega).getTime()),
           expanded: true,
         }));
 
@@ -115,45 +118,51 @@ export default function CalendarioScreen({ navigation }: Props) {
   }
 
   const totalPedidos = groups.reduce((s, g) => s + g.pedidos.length, 0);
+  const esMesActual = year === now.getFullYear() && month === now.getMonth();
+
+  function irAHoy() {
+    setYear(now.getFullYear());
+    setMonth(now.getMonth());
+  }
 
   return (
     <View style={styles.container}>
       {/* ── Selector de mes ── */}
       <View style={styles.monthBar}>
-        <TouchableOpacity onPress={prevMonth} hitSlop={8} style={styles.arrowBtn}>
-          <Ionicons name="chevron-back-outline" size={22} color={colors.primary} />
+        <TouchableOpacity onPress={prevMonth} hitSlop={8} style={styles.arrowBtn} accessibilityLabel="Mes anterior">
+          <Ionicons name="chevron-back" size={22} color={colors.textPrimary} />
         </TouchableOpacity>
         <View style={styles.monthCenter}>
-          <Text style={styles.monthLabel}>{MESES[month]}</Text>
-          <Text style={styles.yearLabel}>{year}</Text>
+          <Text style={type.title}>{MESES[month]} {year}</Text>
+          {!isLoading && !error && (
+            <Text style={type.meta}>
+              {totalPedidos === 0
+                ? 'Sin pedidos'
+                : `${totalPedidos} ${totalPedidos === 1 ? 'pedido' : 'pedidos'} en ${groups.length} ${groups.length === 1 ? 'día' : 'días'}`}
+            </Text>
+          )}
         </View>
-        <TouchableOpacity onPress={nextMonth} hitSlop={8} style={styles.arrowBtn}>
-          <Ionicons name="chevron-forward-outline" size={22} color={colors.primary} />
+        <TouchableOpacity onPress={nextMonth} hitSlop={8} style={styles.arrowBtn} accessibilityLabel="Mes siguiente">
+          <Ionicons name="chevron-forward" size={22} color={colors.textPrimary} />
         </TouchableOpacity>
       </View>
-
-      {/* ── Resumen ── */}
-      {!isLoading && !error && (
-        <View style={styles.summaryBar}>
-          <Text style={styles.summaryText}>
-            {groups.length} {groups.length === 1 ? 'día' : 'días'} con pedidos
-            {'  ·  '}
-            {totalPedidos} {totalPedidos === 1 ? 'pedido' : 'pedidos'} en total
-          </Text>
-        </View>
+      {!esMesActual && (
+        <TouchableOpacity onPress={irAHoy} style={styles.hoyBtn} accessibilityRole="button">
+          <Text style={styles.hoyText}>Volver a {MESES[now.getMonth()].toLowerCase()}</Text>
+        </TouchableOpacity>
       )}
 
       {/* ── Contenido ── */}
       {isLoading ? (
         <ActivityIndicator style={styles.loader} size="large" color={colors.primary} />
       ) : error ? (
-        <Text style={styles.errorText}>{error}</Text>
+        <EmptyState icon="cloud-offline-outline" tone="error" title={error} hint="Revisa tu conexión e intenta de nuevo." />
       ) : groups.length === 0 ? (
-        <View style={styles.empty}>
-          <Ionicons name="calendar-outline" size={52} color={colors.textMuted} />
-          <Text style={styles.emptyTitle}>Sin pedidos en {MESES[month]}</Text>
-          <Text style={styles.emptySubtitle}>No hay pedidos registrados para este mes.</Text>
-        </View>
+        <EmptyState
+          icon="calendar-outline"
+          title={`Sin pedidos en ${MESES[month].toLowerCase()}`}
+          hint="Los pedidos aparecen aquí según su fecha de entrega."
+        />
       ) : (
         <FlatList
           data={groups}
@@ -181,59 +190,58 @@ interface DaySectionProps {
 }
 
 function DaySection({ group, onToggle, onPedidoPress }: DaySectionProps) {
-  const diaNombre = DIAS[group.date.getDay()];
-  const diaNum = group.date.getDate();
-  const mesNombre = MESES[group.date.getMonth()];
+  const hoy = toDayKey(new Date()) === group.dateKey;
+  const diaNombre = group.date.toLocaleDateString('es-MX', { weekday: 'long' });
 
   return (
-    <View style={styles.dayCard}>
-      {/* Cabecera del día */}
-      <TouchableOpacity style={styles.dayHeader} onPress={onToggle} activeOpacity={0.7}>
-        <View style={styles.dayBadge}>
-          <Text style={styles.dayBadgeNum}>{diaNum}</Text>
-          <Text style={styles.dayBadgeName}>{diaNombre}</Text>
-        </View>
-        <View style={styles.dayHeaderMid}>
-          <Text style={styles.dayTitle}>{diaNombre} {diaNum} de {mesNombre}</Text>
-          <Text style={styles.dayCount}>
+    <View style={styles.day}>
+      {/* Cabecera del día: toca para plegar */}
+      <TouchableOpacity
+        style={styles.dayHeader}
+        onPress={onToggle}
+        activeOpacity={0.7}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: group.expanded }}
+      >
+        <Text style={[styles.dayNum, hoy && styles.dayHoy]}>{group.date.getDate()}</Text>
+        <View style={styles.flex}>
+          <Text style={[styles.dayName, hoy && styles.dayHoy]}>{hoy ? 'Hoy' : diaNombre}</Text>
+          <Text style={type.caption}>
             {group.pedidos.length} {group.pedidos.length === 1 ? 'pedido' : 'pedidos'}
           </Text>
         </View>
         <Ionicons
-          name={group.expanded ? 'chevron-up-outline' : 'chevron-down-outline'}
+          name={group.expanded ? 'chevron-up' : 'chevron-down'}
           size={18}
-          color={colors.textSecondary}
+          color={colors.textMuted}
         />
       </TouchableOpacity>
 
       {/* Pedidos del día */}
-      {group.expanded && group.pedidos.map((pedido, i) => (
-        <TouchableOpacity
-          key={pedido.id}
-          style={[
-            styles.pedidoRow,
-            i === group.pedidos.length - 1 && styles.pedidoRowLast,
-          ]}
-          onPress={() => onPedidoPress(pedido.id)}
-          activeOpacity={0.7}
-        >
-          <View style={styles.pedidoInfo}>
-            <Text style={styles.pedidoCliente} numberOfLines={1}>
-              {pedido.cliente}
-            </Text>
-            <Text style={styles.pedidoLugar} numberOfLines={1}>
-              {pedido.lugarEntrega}
-            </Text>
-          </View>
-          <View style={styles.pedidoRight}>
-            <Badge type="estatus" value={pedido.estatus} />
-            <Text style={styles.pedidoTotal}>
-              ${(pedido.total ?? 0).toLocaleString('es-MX')}
-            </Text>
-          </View>
-          <Ionicons name="chevron-forward-outline" size={15} color={colors.textMuted} />
-        </TouchableOpacity>
-      ))}
+      {group.expanded && (
+        <View style={styles.dayCard}>
+          {group.pedidos.map((pedido, i) => (
+            <TouchableOpacity
+              key={pedido.id}
+              style={[styles.pedidoRow, i > 0 && styles.pedidoDivider, pedido.estatus === 'CANCELED' && styles.cancelado]}
+              onPress={() => onPedidoPress(pedido.id)}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.hora}>
+                {tsToDate(pedido.fechaEntrega).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' })}
+              </Text>
+              <View style={styles.flex}>
+                <Text style={styles.cliente} numberOfLines={1}>{pedido.cliente}</Text>
+                <Text style={type.caption} numberOfLines={1}>{pedido.lugarEntrega}</Text>
+              </View>
+              <View style={styles.pedidoRight}>
+                <Text style={type.money}>{formatMoney(pedido.total)}</Text>
+                <Badge type="estatus" value={pedido.estatus} />
+              </View>
+            </TouchableOpacity>
+          ))}
+        </View>
+      )}
     </View>
   );
 }
@@ -241,99 +249,45 @@ function DaySection({ group, onToggle, onPedidoPress }: DaySectionProps) {
 // ─── Estilos ──────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
-
-  // Month bar
+  flex: { flex: 1 },
+  // ── Mes ──
   monthBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: colors.surface,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    paddingHorizontal: space.sm,
+    paddingVertical: space.md,
   },
-  arrowBtn: { padding: 6 },
-  monthCenter: { alignItems: 'center' },
-  monthLabel: { fontSize: 18, fontWeight: '700', color: colors.textPrimary },
-  yearLabel: { fontSize: 12, color: colors.textSecondary, marginTop: 1 },
-
-  // Summary
-  summaryBar: {
-    paddingHorizontal: 16,
-    paddingVertical: 7,
-    backgroundColor: colors.primaryMuted,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  summaryText: { fontSize: 12, color: colors.primary, fontWeight: '500' },
-
-  // States
+  arrowBtn: { padding: space.md },
+  monthCenter: { alignItems: 'center', gap: 2 },
+  hoyBtn: { alignSelf: 'center', paddingHorizontal: space.md, paddingBottom: space.sm },
+  hoyText: { fontSize: fontSize.sm, fontWeight: '600', color: colors.primary },
+  // ── Estados ──
   loader: { flex: 1 },
-  errorText: {
+  // ── Lista ──
+  list: { paddingHorizontal: space.lg, paddingBottom: space.xxl },
+  day: { marginBottom: space.md },
+  dayHeader: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
+  dayNum: {
+    fontFamily: fonts.displayBold,
+    fontSize: fontSize.xl,
+    color: colors.textPrimary,
+    minWidth: 40,
     textAlign: 'center',
-    marginTop: 48,
-    color: colors.dangerText,
-    fontSize: 14,
   },
-  empty: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingHorizontal: 32,
-  },
-  emptyTitle: { fontSize: 16, fontWeight: '600', color: colors.textSecondary, marginTop: 8 },
-  emptySubtitle: { fontSize: 13, color: colors.textMuted, textAlign: 'center' },
-
-  // List
-  list: { padding: 12, gap: 10 },
-
-  // Day card
+  dayName: { fontSize: fontSize.md, fontWeight: '600', color: colors.textPrimary, textTransform: 'capitalize' },
+  dayHoy: { color: colors.primary },
   dayCard: {
     backgroundColor: colors.surface,
-    borderRadius: 12,
+    borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: colors.border,
-    overflow: 'hidden',
+    borderColor: colors.borderLight,
   },
-  dayHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    gap: 10,
-    backgroundColor: colors.surface,
-  },
-  dayBadge: {
-    width: 42,
-    height: 42,
-    borderRadius: 10,
-    backgroundColor: colors.primaryMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dayBadgeNum: { fontSize: 17, fontWeight: '800', color: colors.primary, lineHeight: 20 },
-  dayBadgeName: { fontSize: 10, fontWeight: '600', color: colors.primaryLight, lineHeight: 12 },
-  dayHeaderMid: { flex: 1 },
-  dayTitle: { fontSize: 14, fontWeight: '600', color: colors.textPrimary },
-  dayCount: { fontSize: 12, color: colors.textSecondary, marginTop: 2 },
-
-  // Pedido row
-  pedidoRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    borderTopWidth: 1,
-    borderTopColor: colors.borderLight,
-    gap: 8,
-    backgroundColor: colors.surfaceMuted,
-  },
-  pedidoRowLast: {},
-  pedidoInfo: { flex: 1 },
-  pedidoCliente: { fontSize: 14, fontWeight: '600', color: colors.textPrimary },
-  pedidoLugar: { fontSize: 12, color: colors.textSecondary, marginTop: 1 },
-  pedidoRight: { alignItems: 'flex-end', gap: 4 },
-  pedidoTotal: { fontSize: 12, fontWeight: '700', color: colors.primary },
+  // ── Fila de pedido ──
+  pedidoRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md },
+  pedidoDivider: { borderTopWidth: 1, borderTopColor: colors.borderLight },
+  cancelado: { opacity: 0.55 },
+  hora: { width: 72, fontSize: fontSize.sm, fontWeight: '600', color: colors.textSecondary },
+  cliente: { fontSize: fontSize.md, fontWeight: '600', color: colors.textPrimary },
+  pedidoRight: { alignItems: 'flex-end', gap: space.xs },
 });
