@@ -2,7 +2,7 @@
   "expo": {
     "name": "Dulces Momentos",
     "slug": "dulces-momentos",
-    "version": "1.0.2",
+    "version": "1.0.3",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -39,7 +39,7 @@
     },
     "android": {
       "package": "com.dulcesmoment.app",
-      "versionCode": 2,
+      "versionCode": 3,
       "adaptiveIcon": {
         "backgroundColor": "#FFF8EB",
         "foregroundImage": "./assets/android-icon-foreground.png",
