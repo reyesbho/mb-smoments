@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import {
-  View, Text, TextInput, TouchableOpacity,
-  StyleSheet, ActivityIndicator, KeyboardAvoidingView,
+  View, Text, StyleSheet, KeyboardAvoidingView,
   Platform, ScrollView, Alert, Image,
 } from 'react-native';
-import { StatusBar } from 'expo-status-bar';
+import Button from '../../components/ui/Button';
+import { Field, Input } from '../../components/ui/Field';
 import { useAuthStore } from '../../store/useAuthStore';
 import colors from '../../theme/colors';
+import { radius, space, type } from '../../theme/tokens';
 
 const logo = require('../../../assets/logo.png');
 
@@ -37,52 +38,41 @@ export default function LoginScreen() {
       style={styles.flex}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      {/* Con edge-to-edge la barra de estado es transparente: íconos oscuros sobre el fondo claro del login */}
-      <StatusBar style="dark" />
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-        <View style={styles.logoContainer}>
-          <Image
-            source={logo}
-            style={styles.logoImage}
-            resizeMode="contain"
-          />
-          <Text style={styles.logoSubtitle}>Panel de administración</Text>
+        <View style={styles.brand}>
+          <Image source={logo} style={styles.logo} resizeMode="contain" />
+          <Text style={type.meta}>Panel de administración</Text>
         </View>
 
         <View style={styles.card}>
-          <Text style={styles.fieldLabel}>Correo electrónico</Text>
-          <TextInput
-            style={styles.input}
-            value={email}
-            onChangeText={setEmail}
-            placeholder="correo@ejemplo.com"
-            placeholderTextColor={colors.textMuted}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            autoCorrect={false}
-          />
+          <Text style={[type.title, styles.title]}>Inicia sesión</Text>
+          <Field label="Correo electrónico">
+            <Input
+              value={email}
+              onChangeText={setEmail}
+              placeholder="correo@ejemplo.com"
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="email"
+              textContentType="emailAddress"
+              returnKeyType="next"
+            />
+          </Field>
+          <Field label="Contraseña">
+            <Input
+              value={password}
+              onChangeText={setPassword}
+              placeholder="Tu contraseña"
+              secureTextEntry
+              autoComplete="password"
+              textContentType="password"
+              returnKeyType="go"
+              onSubmitEditing={handleLogin}
+            />
+          </Field>
 
-          <Text style={styles.fieldLabel}>Contraseña</Text>
-          <TextInput
-            style={styles.input}
-            value={password}
-            onChangeText={setPassword}
-            placeholder="••••••••"
-            placeholderTextColor={colors.textMuted}
-            secureTextEntry
-          />
-
-          <TouchableOpacity
-            style={[styles.button, isLoading && styles.buttonDisabled]}
-            onPress={handleLogin}
-            disabled={isLoading}
-            activeOpacity={0.8}
-          >
-            {isLoading
-              ? <ActivityIndicator color={colors.textOnPrimary} />
-              : <Text style={styles.buttonText}>Iniciar sesión</Text>
-            }
-          </TouchableOpacity>
+          <Button label="Entrar" onPress={handleLogin} loading={isLoading} style={styles.button} />
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -91,61 +81,16 @@ export default function LoginScreen() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1, backgroundColor: colors.background },
-  container: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    padding: 24,
-  },
-  logoContainer: {
-    alignItems: 'center',
-    marginBottom: 32,
-  },
-  logoImage: {
-    width: 200,
-    height: 200,
-    marginBottom: 8,
-  },
-  logoSubtitle: {
-    fontSize: 14,
-    color: colors.textSecondary,
-    marginTop: 4,
-    letterSpacing: 0.5,
-  },
+  container: { flexGrow: 1, justifyContent: 'center', padding: space.xl },
+  brand: { alignItems: 'center', marginBottom: space.xl },
+  logo: { width: 180, height: 180 },
   card: {
     backgroundColor: colors.surface,
-    borderRadius: 12,
+    borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: colors.border,
-    padding: 20,
+    borderColor: colors.borderLight,
+    padding: space.xl,
   },
-  fieldLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: colors.textSecondary,
-    marginBottom: 6,
-    marginTop: 12,
-  },
-  input: {
-    backgroundColor: colors.surfaceMuted,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    fontSize: 15,
-    color: colors.textPrimary,
-  },
-  button: {
-    backgroundColor: colors.black,
-    borderRadius: 8,
-    paddingVertical: 14,
-    alignItems: 'center',
-    marginTop: 24,
-  },
-  buttonDisabled: { opacity: 0.6 },
-  buttonText: {
-    color: colors.textOnPrimary,
-    fontSize: 16,
-    fontWeight: '700',
-  },
+  title: { marginBottom: space.lg },
+  button: { marginTop: space.sm },
 });

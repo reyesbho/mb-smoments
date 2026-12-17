@@ -1,8 +1,8 @@
 import React from 'react';
 import { View, Text, Image, StyleSheet, TouchableOpacity, Switch } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import Badge from '../ui/Badge';
 import colors from '../../theme/colors';
+import { fonts, fontSize, formatMoney, radius, space, type } from '../../theme/tokens';
 import type { Producto } from '../../types';
 
 interface ProductoCardProps {
@@ -15,110 +15,61 @@ export default function ProductoCard({ producto, onPress, onToggleEstatus }: Pro
   const precios = producto.sizes.map((s) => s.price).filter((p) => p > 0);
   const minPrecio = precios.length ? Math.min(...precios) : 0;
   const maxPrecio = precios.length ? Math.max(...precios) : 0;
-  const precioStr =
-    minPrecio === maxPrecio
-      ? `$${minPrecio.toLocaleString('es-MX')}`
-      : `$${minPrecio.toLocaleString('es-MX')} – $${maxPrecio.toLocaleString('es-MX')}`;
+  const precioStr = minPrecio === maxPrecio ? formatMoney(minPrecio) : `Desde ${formatMoney(minPrecio)}`;
+  const tamanos = producto.sizes.length;
 
   return (
-    <TouchableOpacity style={styles.card} onPress={onPress} activeOpacity={0.7}>
-      <View style={styles.imageContainer}>
+    <TouchableOpacity style={styles.card} onPress={onPress} activeOpacity={0.7} accessibilityRole="button">
+      {/* El switch es el único indicador de estado: inactivo se ve atenuado */}
+      <View style={[styles.row, !producto.estatus && styles.inactivo]}>
         {producto.imagen ? (
           <Image source={{ uri: producto.imagen }} style={styles.image} resizeMode="cover" />
         ) : (
-          <View style={styles.imagePlaceholder}>
-            <Ionicons name="gift-outline" size={32} color={colors.primary} />
+          <View style={[styles.image, styles.imagePlaceholder]}>
+            <Ionicons name="image-outline" size={24} color={colors.textMuted} />
           </View>
         )}
-      </View>
 
-      <View style={styles.info}>
-        <View style={styles.header}>
+        <View style={styles.info}>
           <Text style={styles.nombre} numberOfLines={1}>{producto.name}</Text>
-          <Badge type="activo" value={producto.estatus} />
-        </View>
-
-        <Text style={styles.descripcion} numberOfLines={2}>{producto.descripcion}</Text>
-
-        <View style={styles.footer}>
-          <Text style={styles.precio}>{precioStr}</Text>
-          <Switch
-            value={producto.estatus}
-            onValueChange={(val) => onToggleEstatus(producto.id, val)}
-            trackColor={{ false: colors.neutralBorder, true: colors.primaryMuted }}
-            thumbColor={producto.estatus ? colors.primary : colors.textMuted}
-          />
+          {!!producto.descripcion && (
+            <Text style={type.meta} numberOfLines={1}>{producto.descripcion}</Text>
+          )}
+          <Text style={styles.precio}>
+            {precioStr}
+            {tamanos > 1 && <Text style={type.caption}>{`  ·  ${tamanos} tamaños`}</Text>}
+          </Text>
         </View>
       </View>
+
+      <Switch
+        value={producto.estatus}
+        onValueChange={(val) => onToggleEstatus(producto.id, val)}
+        trackColor={{ false: colors.neutralBorder, true: colors.successBorder }}
+        thumbColor={producto.estatus ? colors.successText : colors.surface}
+        accessibilityLabel={producto.estatus ? 'Producto activo' : 'Producto inactivo'}
+      />
     </TouchableOpacity>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
     backgroundColor: colors.surface,
-    borderRadius: 12,
+    borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: colors.border,
-    marginBottom: 10,
-    flexDirection: 'row',
-    overflow: 'hidden',
-    minHeight: 100,
+    borderColor: colors.borderLight,
+    padding: space.md,
+    marginBottom: space.sm,
   },
-  imageContainer: {
-    width: 100,
-    alignSelf: 'stretch',
-    overflow: 'hidden',
-  },
-  image: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-  },
-  imagePlaceholder: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: colors.primaryMuted,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  info: {
-    flex: 1,
-    padding: 12,
-    justifyContent: 'space-between',
-  },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    gap: 6,
-    marginBottom: 4,
-  },
-  nombre: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: colors.textPrimary,
-    flex: 1,
-  },
-  descripcion: {
-    fontSize: 12,
-    color: colors.textSecondary,
-    lineHeight: 17,
-    marginBottom: 6,
-  },
-  footer: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  precio: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: colors.primary,
-  },
+  row: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.md },
+  inactivo: { opacity: 0.5 },
+  image: { width: 64, height: 64, borderRadius: radius.sm, backgroundColor: colors.background },
+  imagePlaceholder: { alignItems: 'center', justifyContent: 'center' },
+  info: { flex: 1, gap: 2 },
+  nombre: { fontFamily: fonts.display, fontSize: fontSize.md + 1, color: colors.textPrimary },
+  precio: { ...type.money, marginTop: space.xs },
 });

@@ -2,19 +2,37 @@ import React, { useEffect, useState } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, ScrollView,
   StyleSheet, Alert, ActivityIndicator, Switch, Image, Linking,
+  Modal, KeyboardAvoidingView, Platform,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
+import { useQueryClient } from '@tanstack/react-query';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { getProducto, createProducto, updateProducto, uploadImagen } from '../../api/productos';
-import { getCategorias } from '../../api/categorias';
+import { getCategorias, createCategoria } from '../../api/categorias';
+import Section from '../../components/ui/Section';
+import Chip from '../../components/ui/Chip';
+import Button from '../../components/ui/Button';
+import { Field, Input, inputBox } from '../../components/ui/Field';
 import colors from '../../theme/colors';
+import { fontSize, radius, space, type } from '../../theme/tokens';
 import type { Categoria, SizeTag, ProductoSize } from '../../types';
 import type { ProductosStackParamList } from '../../navigation/TabNavigator';
 
 type Props = NativeStackScreenProps<ProductosStackParamList, 'ProductoForm'>;
 
 const ALL_SIZES: SizeTag[] = ['Mini', 'Chica', 'Mediana', 'Grande', 'Familiar', 'Por defecto'];
+
+// La API solo acepta /^[a-z_]+$/: "Pasteles de boda" → "pasteles_de_boda", "Café" → "cafe"
+function toCategoriaNombre(texto: string): string {
+  return texto
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/g, '_')
+    .replace(/[^a-z_]/g, '');
+}
 
 export default function ProductoFormScreen({ route, navigation }: Props) {
   const editId = route.params?.id;
@@ -37,6 +55,42 @@ export default function ProductoFormScreen({ route, navigation }: Props) {
   });
 
   const [categorias, setCategorias] = useState<Categoria[]>([]);
+
+  // Nueva categoría desde el formulario
+  const queryClient = useQueryClient();
+  const [showNuevaCategoria, setShowNuevaCategoria] = useState(false);
+  const [nuevaCategoria, setNuevaCategoria] = useState('');
+  const [isCreatingCategoria, setIsCreatingCategoria] = useState(false);
+  const nuevaCategoriaNombre = toCategoriaNombre(nuevaCategoria);
+
+  async function handleCrearCategoria() {
+    if (!nuevaCategoriaNombre) {
+      Alert.alert('Validación', 'Escribe el nombre de la categoría.');
+      return;
+    }
+    const existente = categorias.find((c) => c.descripcion === nuevaCategoriaNombre);
+    if (existente) {
+      // Ya existe: solo la selecciona en lugar de duplicarla
+      setCategoriaId(existente.id);
+      setShowNuevaCategoria(false);
+      return;
+    }
+    setIsCreatingCategoria(true);
+    try {
+      await createCategoria(nuevaCategoriaNombre);
+      const data = await getCategorias();
+      setCategorias(data);
+      const creada = data.find((c) => c.descripcion === nuevaCategoriaNombre);
+      if (creada) setCategoriaId(creada.id);
+      // La lista de productos cachea las categorías para sus filtros
+      queryClient.invalidateQueries({ queryKey: ['categorias'] });
+      setShowNuevaCategoria(false);
+    } catch {
+      Alert.alert('Error', 'No se pudo crear la categoría.');
+    } finally {
+      setIsCreatingCategoria(false);
+    }
+  }
 
   useEffect(() => {
     loadCategorias();
@@ -169,190 +223,259 @@ export default function ProductoFormScreen({ route, navigation }: Props) {
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      {/* Imagen */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Imagen</Text>
-        <TouchableOpacity style={styles.imagePicker} onPress={handlePickImage} disabled={isUploading}>
-          {imagenPreview ? (
+      {/* ── Imagen ── */}
+      <TouchableOpacity
+        style={styles.imagePicker}
+        onPress={handlePickImage}
+        disabled={isUploading}
+        accessibilityRole="button"
+        accessibilityLabel={imagenPreview ? 'Cambiar imagen' : 'Agregar imagen'}
+      >
+        {imagenPreview ? (
+          <>
             <Image source={{ uri: imagenPreview }} style={styles.imagePreview} resizeMode="cover" />
-          ) : (
-            <View style={styles.imagePlaceholder}>
-              <Ionicons name="camera-outline" size={36} color={colors.primary} />
-              <Text style={styles.imagePlaceholderText}>Seleccionar imagen</Text>
-            </View>
-          )}
-          {isUploading && (
-            <View style={styles.uploadingOverlay}>
-              <ActivityIndicator color={colors.textOnPrimary} />
-              <Text style={styles.uploadingText}>Subiendo...</Text>
-            </View>
-          )}
-        </TouchableOpacity>
-      </View>
+            {!isUploading && (
+              <View style={styles.imageBadge}>
+                <Ionicons name="camera-outline" size={16} color={colors.textOnPrimary} />
+                <Text style={styles.imageBadgeText}>Cambiar</Text>
+              </View>
+            )}
+          </>
+        ) : (
+          <View style={styles.imagePlaceholder}>
+            <Ionicons name="camera-outline" size={28} color={colors.textSecondary} />
+            <Text style={type.meta}>Agregar imagen</Text>
+          </View>
+        )}
+        {isUploading && (
+          <View style={styles.uploadingOverlay}>
+            <ActivityIndicator color={colors.textOnPrimary} />
+            <Text style={styles.uploadingText}>Subiendo imagen…</Text>
+          </View>
+        )}
+      </TouchableOpacity>
 
-      {/* Info */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Información</Text>
+      {/* ── Información ── */}
+      <Section title="Información">
+        <Field label="Nombre" required hint="Mínimo 3 caracteres.">
+          <Input value={nombre} onChangeText={setNombre} placeholder="Nombre del producto" />
+        </Field>
 
-        <Text style={styles.fieldLabel}>Nombre * (mín. 3 caracteres)</Text>
-        <TextInput
-          style={styles.input}
-          value={nombre}
-          onChangeText={setNombre}
-          placeholder="Nombre del producto"
-          placeholderTextColor={colors.textMuted}
-        />
+        <Field label="Descripción" required hint={`${descripcion.length} de 200 caracteres.`}>
+          <Input
+            value={descripcion}
+            onChangeText={(t) => setDescripcion(t.slice(0, 200))}
+            placeholder="Sabor, relleno, decoración…"
+            multiline
+          />
+        </Field>
 
-        <Text style={styles.fieldLabel}>Descripción * (máx. 200 caracteres)</Text>
-        <TextInput
-          style={[styles.input, styles.inputMulti]}
-          value={descripcion}
-          onChangeText={(t) => setDescripcion(t.slice(0, 200))}
-          placeholder="Describe el producto..."
-          placeholderTextColor={colors.textMuted}
-          multiline
-        />
-        <Text style={styles.charCount}>{descripcion.length}/200</Text>
-
-        <Text style={styles.fieldLabel}>Categoría *</Text>
-        <View style={styles.categoriasWrap}>
-          {categorias.map((cat) => (
+        <Field
+          label="Categoría"
+          required
+          aside={
             <TouchableOpacity
-              key={cat.id}
-              style={[styles.chip, categoriaId === cat.id && styles.chipActive]}
-              onPress={() => setCategoriaId(cat.id)}
+              style={styles.addCategoria}
+              onPress={() => { setNuevaCategoria(''); setShowNuevaCategoria(true); }}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Nueva categoría"
             >
-              <Text style={[styles.chipText, categoriaId === cat.id && styles.chipTextActive]}>
-                {cat.descripcion}
-              </Text>
+              <Ionicons name="add" size={18} color={colors.primary} />
             </TouchableOpacity>
-          ))}
-        </View>
+          }
+        >
+          <View style={styles.chipsRow}>
+            {categorias.map((cat) => (
+              <Chip
+                key={cat.id}
+                label={cat.descripcion}
+                selected={categoriaId === cat.id}
+                onPress={() => setCategoriaId(cat.id)}
+              />
+            ))}
+          </View>
+        </Field>
 
         <View style={styles.switchRow}>
-          <Text style={styles.fieldLabel}>Producto activo</Text>
+          <View style={styles.flex}>
+            <Text style={styles.switchTitle}>Disponible</Text>
+            <Text style={type.caption}>Solo los productos disponibles aparecen al crear pedidos.</Text>
+          </View>
           <Switch
             value={estatus}
             onValueChange={setEstatus}
-            trackColor={{ false: colors.neutralBorder, true: colors.primaryMuted }}
-            thumbColor={estatus ? colors.primary : colors.textMuted}
+            trackColor={{ false: colors.neutralBorder, true: colors.successBorder }}
+            thumbColor={estatus ? colors.successText : colors.surface}
           />
         </View>
-      </View>
+      </Section>
 
-      {/* Tamaños y precios */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Tamaños y precios</Text>
-        {ALL_SIZES.map((size) => (
-          <View key={size} style={styles.sizeRow}>
-            <TouchableOpacity
-              style={[styles.sizeChip, sizesActivos.has(size) && styles.sizeChipActive]}
-              onPress={() => toggleSize(size)}
-            >
-              <Text style={[styles.sizeChipText, sizesActivos.has(size) && styles.sizeChipTextActive]}>
-                {size}
-              </Text>
-            </TouchableOpacity>
-            {sizesActivos.has(size) && (
-              <View style={styles.priceInputWrap}>
-                <Text style={styles.priceSymbol}>$</Text>
-                <TextInput
-                  style={styles.priceInput}
-                  value={precios[size]}
-                  onChangeText={(t) => setPrecios((prev) => ({ ...prev, [size]: t }))}
-                  placeholder="0"
-                  placeholderTextColor={colors.textMuted}
-                  keyboardType="numeric"
+      {/* ── Tamaños y precios ── */}
+      <Section title="Tamaños y precios">
+        <Text style={[type.caption, styles.sizesHint]}>Elige los tamaños que vendes y escribe su precio.</Text>
+        {ALL_SIZES.map((size, idx) => {
+          const activo = sizesActivos.has(size);
+          return (
+            <View key={size} style={[styles.sizeRow, idx > 0 && styles.sizeDivider]}>
+              <TouchableOpacity
+                style={styles.sizeToggle}
+                onPress={() => toggleSize(size)}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: activo }}
+              >
+                <Ionicons
+                  name={activo ? 'checkbox' : 'square-outline'}
+                  size={22}
+                  color={activo ? colors.textPrimary : colors.textMuted}
                 />
-              </View>
-            )}
-          </View>
-        ))}
-      </View>
+                <Text style={[type.body, !activo && styles.sizeInactive]}>{size}</Text>
+              </TouchableOpacity>
+              {activo && (
+                <View style={styles.priceInputWrap}>
+                  <Text style={styles.priceSymbol}>$</Text>
+                  <TextInput
+                    style={styles.priceInput}
+                    value={precios[size]}
+                    onChangeText={(t) => setPrecios((prev) => ({ ...prev, [size]: t }))}
+                    placeholder="0"
+                    placeholderTextColor={colors.textMuted}
+                    keyboardType="numeric"
+                    accessibilityLabel={`Precio ${size}`}
+                  />
+                </View>
+              )}
+            </View>
+          );
+        })}
+      </Section>
 
-      {/* Guardar */}
-      <TouchableOpacity
-        style={[styles.saveBtn, (isSaving || isUploading) && styles.saveBtnDisabled]}
+      <Button
+        label={isEdit ? 'Guardar cambios' : 'Crear producto'}
         onPress={handleSave}
-        disabled={isSaving || isUploading}
+        loading={isSaving}
+        disabled={isUploading}
+        style={styles.saveBtn}
+      />
+
+      {/* ── Modal: nueva categoría ── */}
+      <Modal
+        visible={showNuevaCategoria}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowNuevaCategoria(false)}
       >
-        {isSaving
-          ? <ActivityIndicator color={colors.textOnPrimary} />
-          : <Text style={styles.saveBtnText}>{isEdit ? 'Guardar cambios' : 'Crear producto'}</Text>
-        }
-      </TouchableOpacity>
+        <KeyboardAvoidingView
+          style={styles.overlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <View style={styles.modalCard}>
+            <Text style={type.title}>Nueva categoría</Text>
+            <Input
+              value={nuevaCategoria}
+              onChangeText={setNuevaCategoria}
+              placeholder="Ej. pasteles de boda"
+              autoFocus
+              autoCorrect={false}
+              returnKeyType="done"
+              onSubmitEditing={handleCrearCategoria}
+              accessibilityLabel="Nombre de la categoría"
+            />
+            {!!nuevaCategoriaNombre && nuevaCategoriaNombre !== nuevaCategoria && (
+              <Text style={type.caption}>Se guardará como {nuevaCategoriaNombre}</Text>
+            )}
+            <View style={styles.modalActions}>
+              <Button
+                label="Cancelar"
+                variant="secondary"
+                onPress={() => setShowNuevaCategoria(false)}
+                style={styles.flex}
+              />
+              <Button
+                label="Crear"
+                onPress={handleCrearCategoria}
+                loading={isCreatingCategoria}
+                style={styles.flex}
+              />
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   loader: { flex: 1 },
+  flex: { flex: 1 },
   container: { flex: 1, backgroundColor: colors.background },
-  content: { padding: 16, paddingBottom: 40 },
-  section: {
-    backgroundColor: colors.surface, borderRadius: 12,
-    borderWidth: 1, borderColor: colors.border, padding: 14, marginBottom: 12,
-  },
-  sectionTitle: {
-    fontSize: 12, fontWeight: '700', color: colors.textMuted,
-    textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 12,
-  },
+  content: { padding: space.lg, paddingBottom: space.xxl },
+  // ── Imagen ──
   imagePicker: {
-    height: 160, borderRadius: 8, overflow: 'hidden',
-    backgroundColor: colors.primaryMuted, borderWidth: 1, borderColor: colors.border,
+    width: '100%',
+    aspectRatio: 16 / 10,
+    borderRadius: radius.md,
+    overflow: 'hidden',
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: colors.border,
+    marginBottom: space.md,
   },
   imagePreview: { width: '100%', height: '100%' },
-  imagePlaceholder: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 8 },
-  imagePlaceholderText: { fontSize: 14, color: colors.primary, fontWeight: '600' },
+  imagePlaceholder: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: space.sm },
+  imageBadge: {
+    position: 'absolute',
+    right: space.md,
+    bottom: space.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs,
+    paddingHorizontal: space.md,
+    paddingVertical: space.xs + 2,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(59, 36, 22, 0.75)',
+  },
+  imageBadgeText: { color: colors.textOnPrimary, fontSize: fontSize.sm, fontWeight: '600' },
   uploadingOverlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    justifyContent: 'center', alignItems: 'center', gap: 8,
+    backgroundColor: 'rgba(59, 36, 22, 0.55)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: space.sm,
   },
   uploadingText: { color: colors.textOnPrimary, fontWeight: '600' },
-  fieldLabel: { fontSize: 13, fontWeight: '600', color: colors.textSecondary, marginBottom: 6, marginTop: 10 },
-  input: {
-    backgroundColor: colors.surfaceMuted, borderWidth: 1, borderColor: colors.border,
-    borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10,
-    fontSize: 14, color: colors.textPrimary,
+  // ── Información ──
+  chipsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  switchRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  switchTitle: { ...type.body, fontWeight: '600' },
+  // ── Tamaños ──
+  sizesHint: { marginBottom: space.sm },
+  sizeRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 56 },
+  sizeDivider: { borderTopWidth: 1, borderTopColor: colors.borderLight },
+  sizeToggle: { flexDirection: 'row', alignItems: 'center', gap: space.sm, width: 150, paddingVertical: space.sm },
+  sizeInactive: { color: colors.textMuted },
+  priceInputWrap: { ...inputBox, flex: 1, flexDirection: 'row', alignItems: 'center' },
+  priceSymbol: { fontSize: fontSize.md, color: colors.textSecondary, marginRight: space.xs },
+  priceInput: { flex: 1, fontSize: fontSize.md, color: colors.textPrimary, paddingVertical: 0 },
+  saveBtn: { marginTop: space.sm },
+  // ── Nueva categoría ──
+  addCategoria: {
+    width: 32,
+    height: 32,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  inputMulti: { minHeight: 80, textAlignVertical: 'top' },
-  charCount: { fontSize: 11, color: colors.textMuted, textAlign: 'right', marginTop: 2 },
-  categoriasWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 4 },
-  chip: {
-    paddingHorizontal: 12, paddingVertical: 7, borderRadius: 20,
-    backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border,
+  overlay: {
+    flex: 1,
+    backgroundColor: 'rgba(59, 36, 22, 0.45)',
+    justifyContent: 'center',
+    padding: space.xl,
   },
-  chipActive: { backgroundColor: colors.primaryMuted, borderColor: colors.primary },
-  chipText: { fontSize: 13, color: colors.textSecondary },
-  chipTextActive: { color: colors.primary, fontWeight: '600' },
-  switchRow: {
-    flexDirection: 'row', justifyContent: 'space-between',
-    alignItems: 'center', marginTop: 10,
-  },
-  sizeRow: {
-    flexDirection: 'row', alignItems: 'center',
-    paddingVertical: 8, gap: 12,
-    borderBottomWidth: 1, borderBottomColor: colors.borderLight,
-  },
-  sizeChip: {
-    paddingHorizontal: 14, paddingVertical: 7, borderRadius: 8,
-    borderWidth: 1, borderColor: colors.border, minWidth: 90, alignItems: 'center',
-  },
-  sizeChipActive: { backgroundColor: colors.primaryMuted, borderColor: colors.primary },
-  sizeChipText: { fontSize: 13, color: colors.textSecondary },
-  sizeChipTextActive: { color: colors.primary, fontWeight: '600' },
-  priceInputWrap: {
-    flex: 1, flexDirection: 'row', alignItems: 'center',
-    backgroundColor: colors.surfaceMuted, borderWidth: 1, borderColor: colors.border,
-    borderRadius: 8, paddingHorizontal: 10,
-  },
-  priceSymbol: { fontSize: 14, color: colors.textSecondary, marginRight: 4 },
-  priceInput: { flex: 1, paddingVertical: 9, fontSize: 14, color: colors.textPrimary },
-  saveBtn: {
-    backgroundColor: colors.black, borderRadius: 8,
-    paddingVertical: 14, alignItems: 'center', marginTop: 4,
-  },
-  saveBtnDisabled: { opacity: 0.6 },
-  saveBtnText: { color: colors.textOnPrimary, fontWeight: '700', fontSize: 16 },
+  modalCard: { backgroundColor: colors.surface, borderRadius: radius.md, padding: space.xl, gap: space.md },
+  modalActions: { flexDirection: 'row', gap: space.sm, marginTop: space.sm },
 });
