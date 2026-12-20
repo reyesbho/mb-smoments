@@ -19,7 +19,10 @@ export function tsToDate(ts: FirebaseTimestamp | null | undefined): Date {
 
 // ─── Auth ─────────────────────────────────────────────────────────────────────
 export interface AuthResponse {
-  accessToken: string;   // Firebase ID token
+  // Sesión de la API (sessionToken de /user/auth). Va como Authorization: Bearer.
+  // No es el idToken de Firebase: la API rechaza ese token.
+  accessToken: string;
+  expiresAt?: number;    // vencimiento de la sesión, en ms
   displayName: string;
   email: string;
   emailVerified: boolean;

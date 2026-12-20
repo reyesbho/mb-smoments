@@ -12,8 +12,9 @@ export const loginAction = async (email: string, password: string): Promise<Auth
       password
     );
 
+    const idToken = await userCredentials.user.getIdToken();
     const authCredentials: AuthResponse = {
-      accessToken:   await userCredentials.user.getIdToken(),
+      accessToken:   '',
       displayName:   userCredentials.user.displayName ?? '',
       email:         userCredentials.user.email ?? '',
       emailVerified: userCredentials.user.emailVerified,
@@ -21,11 +22,10 @@ export const loginAction = async (email: string, password: string): Promise<Auth
     };
 
     try {
-      const response = await authMomentsAction(authCredentials);
-      if (response.status !== 200) {
-        await logoutAction();
-        throw new Error('Error al autenticarse');
-      }
+      // La API devuelve su propia sesión: esa es la que se guarda y se manda como Bearer
+      const sesion = await authMomentsAction(idToken);
+      authCredentials.accessToken = sesion.sessionToken;
+      authCredentials.expiresAt = sesion.expiresAt;
     } catch {
       await logoutAction();
       throw new Error('Error al autenticarse');
