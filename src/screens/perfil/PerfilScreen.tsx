@@ -6,7 +6,7 @@ import Section from '../../components/ui/Section';
 import Button from '../../components/ui/Button';
 import colors from '../../theme/colors';
 import { space, type } from '../../theme/tokens';
-import { BASE_URL } from '../../api/client';
+import { BASE_URL } from '../../api/config';
 
 const logo = require('../../../assets/logo.png');
 
