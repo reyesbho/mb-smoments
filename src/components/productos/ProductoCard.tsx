@@ -1,55 +1,65 @@
 import React from 'react';
-import { View, Text, Image, StyleSheet, TouchableOpacity, Switch } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import colors from '../../theme/colors';
-import { fonts, fontSize, formatMoney, radius, space, type } from '../../theme/tokens';
+import { formatMoney, radius, space, type } from '../../theme/tokens';
 import type { Producto } from '../../types';
+import FotoProducto from '../ui/FotoProducto';
 
 interface ProductoCardProps {
   producto: Producto;
+  categoria?: string;
   onPress: () => void;
   onToggleEstatus: (id: string, nuevoEstatus: boolean) => void;
 }
 
-export default function ProductoCard({ producto, onPress, onToggleEstatus }: ProductoCardProps) {
-  const precios = producto.sizes.map((s) => s.price).filter((p) => p > 0);
-  const minPrecio = precios.length ? Math.min(...precios) : 0;
-  const maxPrecio = precios.length ? Math.max(...precios) : 0;
-  const precioStr = minPrecio === maxPrecio ? formatMoney(minPrecio) : `Desde ${formatMoney(minPrecio)}`;
-  const tamanos = producto.sizes.length;
-
+export default function ProductoCard({ producto, categoria, onPress, onToggleEstatus }: ProductoCardProps) {
   return (
-    <TouchableOpacity style={styles.card} onPress={onPress} activeOpacity={0.7} accessibilityRole="button">
-      {/* El switch es el único indicador de estado: inactivo se ve atenuado */}
-      <View style={[styles.row, !producto.estatus && styles.inactivo]}>
-        {producto.imagen ? (
-          <Image source={{ uri: producto.imagen }} style={styles.image} resizeMode="cover" />
-        ) : (
-          <View style={[styles.image, styles.imagePlaceholder]}>
-            <Ionicons name="image-outline" size={24} color={colors.textMuted} />
-          </View>
-        )}
-
+    <View style={styles.card}>
+      <Pressable
+        style={({ pressed }) => [styles.principal, pressed && styles.presionado]}
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={[producto.name, categoria, !producto.estatus && 'no disponible'].filter(Boolean).join(', ')}
+      >
+        <FotoProducto uri={producto.imagen} size={72} apagada={!producto.estatus} />
         <View style={styles.info}>
-          <Text style={styles.nombre} numberOfLines={1}>{producto.name}</Text>
-          {!!producto.descripcion && (
-            <Text style={type.meta} numberOfLines={1}>{producto.descripcion}</Text>
-          )}
-          <Text style={styles.precio}>
-            {precioStr}
-            {tamanos > 1 && <Text style={type.caption}>{`  ·  ${tamanos} tamaños`}</Text>}
+          <Text style={type.section} numberOfLines={2}>{producto.name}</Text>
+          <Text style={type.meta}>
+            {categoria}
+            {!producto.estatus && <Text style={styles.noDisponible}>{categoria ? ', ' : ''}no disponible</Text>}
           </Text>
+          <View style={styles.precios}>
+            {producto.sizes.map((s) => (
+              <Text key={s.size} style={[type.meta, type.tabular]}>
+                {s.size !== 'Por defecto' && `${s.size} `}
+                <Text style={styles.precio}>{formatMoney(s.price)}</Text>
+              </Text>
+            ))}
+          </View>
         </View>
-      </View>
-
-      <Switch
+      </Pressable>
+      <Interruptor
         value={producto.estatus}
         onValueChange={(val) => onToggleEstatus(producto.id, val)}
-        trackColor={{ false: colors.neutralBorder, true: colors.successBorder }}
-        thumbColor={producto.estatus ? colors.successText : colors.surface}
-        accessibilityLabel={producto.estatus ? 'Producto activo' : 'Producto inactivo'}
+        label={`${producto.name} disponible`}
       />
-    </TouchableOpacity>
+    </View>
+  );
+}
+
+// Interruptor de disponibilidad con los colores de la marca
+export function Interruptor({ value, onValueChange, disabled, label }: { value: boolean; onValueChange: (v: boolean) => void; disabled?: boolean; label: string }) {
+  return (
+    <Switch
+      value={value}
+      onValueChange={onValueChange}
+      disabled={disabled}
+      trackColor={{ false: colors.input, true: colors.black }}
+      thumbColor={colors.surface}
+      ios_backgroundColor={colors.input}
+      accessibilityLabel={label}
+      style={styles.interruptor}
+    />
   );
 }
 
@@ -57,19 +67,19 @@ const styles = StyleSheet.create({
   card: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.sm,
     backgroundColor: colors.surface,
-    borderRadius: radius.md,
+    borderRadius: radius.lg,
     borderWidth: 1,
-    borderColor: colors.borderLight,
-    padding: space.md,
-    marginBottom: space.sm,
+    borderColor: colors.border,
+    overflow: 'hidden',
+    marginBottom: space.md,
+    paddingRight: space.md,
   },
-  row: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.md },
-  inactivo: { opacity: 0.5 },
-  image: { width: 64, height: 64, borderRadius: radius.sm, backgroundColor: colors.background },
-  imagePlaceholder: { alignItems: 'center', justifyContent: 'center' },
-  info: { flex: 1, gap: 2 },
-  nombre: { fontFamily: fonts.display, fontSize: fontSize.md + 1, color: colors.textPrimary },
-  precio: { ...type.money, marginTop: space.xs },
+  principal: { flex: 1, flexDirection: 'row', gap: space.md, padding: space.md },
+  presionado: { backgroundColor: colors.surfaceMuted },
+  info: { flex: 1 },
+  precios: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space.md, marginTop: space.xs },
+  precio: { ...type.label, ...type.tabular },
+  noDisponible: { color: colors.dangerText },
+  interruptor: { minHeight: 44 },
 });

@@ -1,19 +1,20 @@
-import React, { useState } from 'react';
-import {
-  View, Text, FlatList, ScrollView,
-  StyleSheet, ActivityIndicator,
-} from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { FlatList, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { useQuery } from '@tanstack/react-query';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useProductos } from '../../hooks/useProductos';
 import { getCategorias } from '../../api/categorias';
 import ProductoCard from '../../components/productos/ProductoCard';
+import Buscador from '../../components/ui/Buscador';
 import Chip from '../../components/ui/Chip';
+import EmptyState, { ErrorState } from '../../components/ui/EmptyState';
+import Esqueleto from '../../components/ui/Esqueleto';
 import Fab, { FAB_CLEARANCE } from '../../components/ui/Fab';
-import EmptyState from '../../components/ui/EmptyState';
+import Segmentos from '../../components/ui/Segmentos';
 import colors from '../../theme/colors';
-import { space, type } from '../../theme/tokens';
+import { contenido, space } from '../../theme/tokens';
+import { categoriaLabel, normalizar } from '../../utils/texto';
 import type { ProductosStackParamList } from '../../navigation/TabNavigator';
 
 type Props = NativeStackScreenProps<ProductosStackParamList, 'ProductosList'>;
@@ -21,9 +22,9 @@ type Props = NativeStackScreenProps<ProductosStackParamList, 'ProductosList'>;
 type EstatusFiltro = 'activos' | 'todos' | 'inactivos';
 
 const ESTATUS_FILTROS: { label: string; value: EstatusFiltro }[] = [
-  { label: 'Activos', value: 'activos' },
+  { label: 'Disponibles', value: 'activos' },
+  { label: 'No disponibles', value: 'inactivos' },
   { label: 'Todos', value: 'todos' },
-  { label: 'Inactivos', value: 'inactivos' },
 ];
 
 function estatusToParam(f: EstatusFiltro): boolean | undefined {
@@ -35,6 +36,8 @@ function estatusToParam(f: EstatusFiltro): boolean | undefined {
 export default function ProductosListScreen({ navigation }: Props) {
   const [estatusFiltro, setEstatusFiltro] = useState<EstatusFiltro>('activos');
   const [categoriaFiltro, setCategoriaFiltro] = useState<string | undefined>(undefined);
+  const [busqueda, setBusqueda] = useState('');
+  const [jalando, setJalando] = useState(false);
 
   const { productos, isLoading, isRefreshing, error, refresh, toggleEstatus } = useProductos({
     estatus: estatusToParam(estatusFiltro),
@@ -53,29 +56,42 @@ export default function ProductosListScreen({ navigation }: Props) {
     }, [estatusFiltro, categoriaFiltro])
   );
 
+  async function jalar() {
+    setJalando(true);
+    await refresh();
+    setJalando(false);
+  }
+
+  const nombreCategoria = (id: string) => categoriaLabel(categorias.find((c) => c.id === id)?.descripcion);
+
+  // El catálogo llega completo, así que buscar por nombre no necesita otra consulta
+  const texto = normalizar(busqueda);
+  const visibles = useMemo(
+    () => (texto ? productos.filter((p) => normalizar(p.name ?? '').includes(texto)) : productos),
+    [productos, texto]
+  );
+
   return (
     <View style={styles.container}>
-      {/* ── Filtros: estatus y categoría ── */}
-      <View style={styles.filtros}>
-        <View style={styles.chipsRow}>
-          {ESTATUS_FILTROS.map((f) => (
-            <Chip
-              key={f.value}
-              label={f.label}
-              selected={estatusFiltro === f.value}
-              onPress={() => setEstatusFiltro(f.value)}
-            />
-          ))}
+      <View style={[contenido, styles.filtros]}>
+        <View style={styles.margen}>
+          <Segmentos etiqueta="Filtrar por disponibilidad" opciones={ESTATUS_FILTROS} value={estatusFiltro} onChange={setEstatusFiltro} />
+          <View style={styles.fila}><Buscador value={busqueda} onChange={setBusqueda} placeholder="Buscar producto" /></View>
         </View>
-
         {categorias.length > 0 && (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categorias}>
-            <Text style={[type.label, styles.categoriasLabel]}>Categoría</Text>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.categorias}
+            accessibilityRole="radiogroup"
+            accessibilityLabel="Filtrar por categoría"
+          >
             <Chip label="Todas" selected={categoriaFiltro === undefined} onPress={() => setCategoriaFiltro(undefined)} />
             {categorias.map((cat) => (
               <Chip
                 key={cat.id}
-                label={cat.descripcion}
+                label={categoriaLabel(cat.descripcion)}
                 selected={categoriaFiltro === cat.id}
                 onPress={() => setCategoriaFiltro(cat.id)}
               />
@@ -84,38 +100,38 @@ export default function ProductosListScreen({ navigation }: Props) {
         )}
       </View>
 
-      {/* ── Lista ── */}
       {isLoading ? (
-        <ActivityIndicator style={styles.loader} size="large" color={colors.primary} />
+        <View style={contenido}><Esqueleto foto /></View>
       ) : error ? (
-        <EmptyState
-          icon="cloud-offline-outline"
-          tone="error"
-          title="No se pudieron cargar los productos"
-          hint="Revisa tu conexión y desliza hacia abajo para reintentar."
-        />
+        <ErrorState que="el catálogo" onRetry={refresh} retrying={isRefreshing} />
       ) : (
         <FlatList
-          data={productos}
+          data={visibles}
           keyExtractor={(item) => item.id}
           renderItem={({ item }) => (
             <ProductoCard
               producto={item}
+              categoria={nombreCategoria(item.category)}
               onPress={() => navigation.navigate('ProductoDetail', { id: item.id })}
               onToggleEstatus={toggleEstatus}
             />
           )}
-          contentContainerStyle={styles.list}
-          onRefresh={refresh}
-          refreshing={isRefreshing}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          contentContainerStyle={[contenido, styles.list]}
+          refreshControl={<RefreshControl refreshing={jalando} onRefresh={jalar} colors={[colors.primary]} tintColor={colors.primary} />}
           ListEmptyComponent={
-            <EmptyState
-              icon="gift-outline"
-              title="No hay productos aquí"
-              hint={estatusFiltro === 'activos' && !categoriaFiltro
-                ? 'Toca «Nuevo producto» para agregar el primero.'
-                : 'Prueba con otro filtro.'}
-            />
+            texto ? (
+              <EmptyState icon="search" title={`Ningún producto coincide con «${busqueda.trim()}»`} hint="Revisa el nombre o cambia los filtros." />
+            ) : (
+              <EmptyState
+                icon="pastel"
+                title="No hay productos aquí"
+                hint={estatusFiltro === 'activos' && !categoriaFiltro
+                  ? 'Toca «Nuevo producto» para agregar el primero.'
+                  : 'Prueba con otro filtro.'}
+              />
+            )
           }
         />
       )}
@@ -127,10 +143,9 @@ export default function ProductosListScreen({ navigation }: Props) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
-  filtros: { paddingTop: space.md, paddingBottom: space.sm, gap: space.sm },
-  chipsRow: { flexDirection: 'row', gap: space.sm, paddingHorizontal: space.lg },
-  categorias: { gap: space.sm, paddingHorizontal: space.lg, alignItems: 'center' },
-  categoriasLabel: { marginRight: space.xs },
-  list: { paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: FAB_CLEARANCE },
-  loader: { flex: 1 },
+  filtros: { paddingTop: space.xs, paddingBottom: space.md, gap: space.md },
+  margen: { paddingHorizontal: space.lg, gap: space.md },
+  fila: { flexDirection: 'row' },
+  categorias: { gap: space.sm, paddingHorizontal: space.lg },
+  list: { paddingHorizontal: space.lg, paddingBottom: FAB_CLEARANCE },
 });

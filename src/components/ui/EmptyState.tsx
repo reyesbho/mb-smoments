@@ -1,30 +1,46 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { StyleSheet, Text, View } from 'react-native';
+import Button from './Button';
+import Icono, { type NombreIcono } from './Icono';
 import colors from '../../theme/colors';
 import { space, type } from '../../theme/tokens';
 
 interface EmptyStateProps {
-  icon: keyof typeof Ionicons.glyphMap;
+  icon: NombreIcono;
   title: string;
   // Qué puede hacer la persona a continuación
   hint?: string;
-  tone?: 'neutral' | 'error';
+  accion?: React.ReactNode;
 }
 
-export default function EmptyState({ icon, title, hint, tone = 'neutral' }: EmptyStateProps) {
-  const color = tone === 'error' ? colors.dangerText : colors.textMuted;
+export default function EmptyState({ icon, title, hint, accion }: EmptyStateProps) {
   return (
     <View style={styles.container}>
-      <Ionicons name={icon} size={40} color={color} />
-      <Text style={[type.section, styles.title]}>{title}</Text>
-      {hint && <Text style={[type.meta, styles.hint]}>{hint}</Text>}
+      <Icono name={icon} size={28} color={colors.primary} />
+      <Text style={[type.strong, styles.centro, styles.title]}>{title}</Text>
+      {!!hint && <Text style={[type.meta, styles.centro]}>{hint}</Text>}
+      {accion && <View style={styles.accion}>{accion}</View>}
+    </View>
+  );
+}
+
+// Falla de carga: nunca se disfraza de lista vacía, y siempre se puede reintentar ahí mismo
+export function ErrorState({ que, onRetry, retrying = false }: { que: string; onRetry: () => void; retrying?: boolean }) {
+  return (
+    <View accessibilityLiveRegion="polite">
+      <EmptyState
+        icon="cloud-off"
+        title={`No se pudo cargar ${que}`}
+        hint="Revisa la conexión a internet e inténtalo de nuevo."
+        accion={<Button label="Reintentar" variant="secondary" icon="rotate-cw" onPress={onRetry} loading={retrying} />}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { alignItems: 'center', paddingVertical: space.xxl * 2, paddingHorizontal: space.xl, gap: space.sm },
-  title: { textAlign: 'center', marginTop: space.sm },
-  hint: { textAlign: 'center' },
+  container: { alignItems: 'center', paddingVertical: space.xxl + space.lg, paddingHorizontal: space.xl, gap: space.xs },
+  centro: { textAlign: 'center', maxWidth: 320 },
+  title: { marginTop: space.sm },
+  accion: { marginTop: space.lg },
 });

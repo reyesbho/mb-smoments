@@ -1,120 +1,102 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import Badge from '../ui/Badge';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import colors from '../../theme/colors';
-import { fonts, fontSize, formatMoney, radius, space, type } from '../../theme/tokens';
-import { tsToDate } from '../../types';
+import { fonts, fontSize, formatMoney, MAX_ESCALA, radius, space, type } from '../../theme/tokens';
 import type { Pedido } from '../../types';
+import { claveDia, diaLargo, fechaDe, hora, MESES } from '../../utils/fecha';
+import { ESTATUS_LABEL, resumenProductos } from '../../utils/pedido';
+import { Cobro, EstadoPedido, textoCobro } from './Estado';
+
+const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 
 interface PedidoCardProps {
   pedido: Pedido;
   onPress: () => void;
 }
 
-// Lo que falta por cobrar; 0 si ya está pagado o cancelado
-export function saldoPendiente(pedido: Pedido): number {
-  if (pedido.estatusPago === 'PAGADO' || pedido.estatus === 'CANCELED') return 0;
-  const abonado = (pedido.abonos ?? []).reduce((acc, a) => acc + (a.monto ?? 0), 0);
-  return Math.max((pedido.total ?? 0) - abonado, 0);
-}
-
-function mismoDia(a: Date, b: Date) {
-  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-}
-
 // Tarjeta tipo comanda: la fecha de entrega es lo primero que se busca
 export default function PedidoCard({ pedido, onPress }: PedidoCardProps) {
-  const fecha = tsToDate(pedido.fechaEntrega);
-  const hoy = new Date();
-  const pendiente = pedido.estatus === 'TODO';
-  const esHoy = pendiente && mismoDia(fecha, hoy);
-  const atrasado = pendiente && !esHoy && fecha < hoy;
+  const entrega = fechaDe(pedido.fechaEntrega);
+  const cerrado = pedido.estatus !== 'TODO';
+  const hoy = claveDia(new Date());
+  const esHoy = !cerrado && claveDia(entrega) === hoy;
+  const atrasado = !cerrado && claveDia(entrega) < hoy;
+  const aviso = esHoy ? 'Hoy' : atrasado ? 'Atrasado' : '';
 
-  const dia = fecha.toLocaleDateString('es-MX', { weekday: 'short' }).replace('.', '');
-  const mes = fecha.toLocaleDateString('es-MX', { month: 'short' }).replace('.', '');
-  const hora = fecha.toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' });
-  const falta = saldoPendiente(pedido);
-  const totalItems = pedido.productos.reduce((acc, p) => acc + p.cantidad, 0);
-
-  const fechaTone = esHoy ? styles.fechaHoy : atrasado ? styles.fechaAtrasada : null;
-  const fechaText = esHoy || atrasado ? styles.fechaTextInverse : null;
+  const productos = resumenProductos(pedido);
+  const lugar = pedido.lugarEntrega || 'Sin lugar de entrega';
+  const apagado = cerrado && styles.apagado;
+  const claro = (esHoy || atrasado) && styles.claro;
 
   return (
-    <TouchableOpacity
-      // Un pedido cancelado ya no requiere atención: se atenúa
-      style={[styles.card, pedido.estatus === 'CANCELED' && styles.cancelado]}
+    <Pressable
       onPress={onPress}
-      activeOpacity={0.7}
+      style={({ pressed }) => [styles.card, pressed && styles.presionado]}
       accessibilityRole="button"
-      accessibilityLabel={`Pedido de ${pedido.cliente}, entrega ${fecha.toLocaleString('es-MX')}`}
+      accessibilityLabel={[
+        pedido.cliente, `${aviso && `${aviso}, `}${diaLargo(entrega)}, ${hora(entrega)}`, productos, lugar,
+        ESTATUS_LABEL[pedido.estatus] ?? pedido.estatus, `Total ${formatMoney(pedido.total)}`, textoCobro(pedido),
+      ].filter(Boolean).join('. ')}
     >
-      <View style={[styles.fecha, fechaTone]}>
-        <Text style={[styles.fechaDiaSemana, fechaText]}>{dia}</Text>
-        <Text style={[styles.fechaDia, fechaText]}>{fecha.getDate()}</Text>
-        <Text style={[styles.fechaMes, fechaText]}>{mes}</Text>
+      <View style={[styles.fecha, esHoy && styles.fechaHoy, atrasado && styles.fechaAtrasada]}>
+        <Text style={[styles.fechaTexto, claro]} maxFontSizeMultiplier={MAX_ESCALA}>{DIAS[entrega.getDay()]}</Text>
+        <Text style={[styles.fechaDia, apagado, claro]} maxFontSizeMultiplier={MAX_ESCALA}>{entrega.getDate()}</Text>
+        <Text style={[styles.fechaTexto, claro]} maxFontSizeMultiplier={MAX_ESCALA}>{MESES[entrega.getMonth()].slice(0, 3)}</Text>
       </View>
 
-      <View style={styles.body}>
-        <View style={styles.topRow}>
-          <Text style={styles.cliente} numberOfLines={1}>{pedido.cliente}</Text>
-          <Text style={styles.total}>{formatMoney(pedido.total)}</Text>
+      <View style={styles.datos}>
+        <View style={styles.fila}>
+          <Text style={[type.section, styles.flex, apagado]} numberOfLines={1}>{pedido.cliente}</Text>
+          <Text style={[type.money, apagado]}>{formatMoney(pedido.total)}</Text>
         </View>
-
         <Text style={type.meta} numberOfLines={1}>
-          {hora}{pedido.lugarEntrega ? `, ${pedido.lugarEntrega}` : ''}
+          {/* El aviso va escrito: el color del bloque no puede ser la única señal */}
+          <Text style={[styles.hora, esHoy && styles.horaHoy, atrasado && styles.horaAtrasada, apagado]}>{aviso && `${aviso}, `}{hora(entrega)}</Text>
+          {`  ${lugar}`}
         </Text>
-
-        <View style={styles.bottomRow}>
-          <Badge type="estatus" value={pedido.estatus} />
-          {esHoy && <Text style={styles.aviso}>Se entrega hoy</Text>}
-          {atrasado && <Text style={[styles.aviso, styles.avisoUrgente]}>Entrega vencida</Text>}
-          <View style={styles.spacer} />
-          {falta > 0 ? (
-            <Text style={styles.falta}>Falta {formatMoney(falta)}</Text>
-          ) : (
-            <Text style={type.caption}>{totalItems} {totalItems === 1 ? 'producto' : 'productos'}</Text>
-          )}
+        {!!productos && <Text style={type.bodySm} numberOfLines={2}>{productos}</Text>}
+        <View style={[styles.fila, styles.pie]}>
+          <View style={styles.flex}><EstadoPedido estatus={pedido.estatus} /></View>
+          <Cobro pedido={pedido} />
         </View>
       </View>
-    </TouchableOpacity>
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
     flexDirection: 'row',
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.borderLight,
-    padding: space.md,
     gap: space.md,
-    marginBottom: space.sm,
+    padding: space.md,
+    marginHorizontal: space.lg,
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
-  cancelado: { opacity: 0.6 },
+  presionado: { backgroundColor: colors.surfaceMuted },
   // ── Bloque de fecha ──
   fecha: {
-    width: 56,
-    borderRadius: radius.sm,
-    backgroundColor: colors.background,
+    minWidth: 56,
+    paddingVertical: space.sm,
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceMuted,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: space.sm,
   },
   fechaHoy: { backgroundColor: colors.primary },
   fechaAtrasada: { backgroundColor: colors.dangerText },
-  fechaDiaSemana: { fontSize: fontSize.xs, color: colors.textSecondary },
-  fechaDia: { fontFamily: fonts.displayBold, fontSize: fontSize.xl, lineHeight: 32, color: colors.textPrimary },
-  fechaMes: { fontSize: fontSize.xs, color: colors.textSecondary },
-  fechaTextInverse: { color: colors.textOnPrimary },
+  fechaTexto: { ...type.meta },
+  fechaDia: { fontFamily: fonts.display, fontSize: fontSize.xl, lineHeight: 30, color: colors.textPrimary, ...type.tabular },
+  claro: { color: colors.textOnPrimary },
   // ── Contenido ──
-  body: { flex: 1, gap: space.xs, justifyContent: 'center' },
-  topRow: { flexDirection: 'row', alignItems: 'baseline', gap: space.sm },
-  cliente: { flex: 1, fontFamily: fonts.display, fontSize: fontSize.md + 1, color: colors.textPrimary },
-  total: { ...type.money },
-  bottomRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: space.xs },
-  spacer: { flex: 1 },
-  aviso: { fontSize: fontSize.xs, fontWeight: '600', color: colors.primary },
-  avisoUrgente: { color: colors.dangerText },
-  falta: { fontSize: fontSize.sm, fontWeight: '600', color: colors.dangerText },
+  datos: { flex: 1, gap: 2 },
+  fila: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  pie: { marginTop: space.xs },
+  flex: { flex: 1 },
+  hora: { fontFamily: fonts.sansSemi, color: colors.textPrimary, ...type.tabular },
+  horaHoy: { color: colors.primary },
+  horaAtrasada: { color: colors.dangerText },
+  apagado: { color: colors.textSecondary },
 });

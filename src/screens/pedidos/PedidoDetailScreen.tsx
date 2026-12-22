@@ -1,20 +1,22 @@
-import React, { useCallback, useState } from 'react';
-import {
-  View, Text, ScrollView,
-  StyleSheet, ActivityIndicator, Alert, Image,
-  Modal, TextInput, KeyboardAvoidingView, Platform,
-} from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { Alert, ScrollView, StyleSheet, Text, View, type TextInput } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { getPedido, updatePedido, deletePedido } from '../../api/pedidos';
-import Badge from '../../components/ui/Badge';
+import { EstadoPedido } from '../../components/pedidos/Estado';
+import { avisar } from '../../components/ui/Aviso';
+import BotonIcono from '../../components/ui/BotonIcono';
 import Button from '../../components/ui/Button';
+import Esqueleto from '../../components/ui/Esqueleto';
+import { Field, Input } from '../../components/ui/Field';
+import FotoProducto from '../../components/ui/FotoProducto';
+import Hoja from '../../components/ui/Hoja';
+import Icono from '../../components/ui/Icono';
 import Section from '../../components/ui/Section';
-import { inputBox } from '../../components/ui/Field';
 import colors from '../../theme/colors';
-import { fonts, fontSize, formatMoney, radius, space, type } from '../../theme/tokens';
-import { tsToDate } from '../../types';
+import { contenido, fonts, fontSize, formatMoney, radius, space, type } from '../../theme/tokens';
+import { diaLargo, fechaDe, hora } from '../../utils/fecha';
+import { contarPiezas, PAGO_LABEL, porCobrar, sumaAbonos, TIPO_PAGO_LABEL } from '../../utils/pedido';
 import type { Abono, Pedido, PedidoPagoEstatus } from '../../types';
 import type { PedidosStackParamList } from '../../navigation/TabNavigator';
 
@@ -29,10 +31,15 @@ export default function PedidoDetailScreen({ route, navigation }: Props) {
   // ── Modal de abono ──────────────────────────────────────────────────────────
   const [showAbonoModal, setShowAbonoModal] = useState(false);
   const [abonoMonto, setAbonoMonto] = useState('');
+  const [abonoError, setAbonoError] = useState('');
+  const abonoRef = useRef<TextInput>(null);
+  const [showMas, setShowMas] = useState(false);
 
+  const yaCargado = useRef(false);
   useFocusEffect(
     useCallback(() => {
-      loadPedido();
+      // Al volver de editar se actualiza sin borrar lo que ya se veía
+      loadPedido(yaCargado.current);
     }, [id])
   );
 
@@ -41,6 +48,7 @@ export default function PedidoDetailScreen({ route, navigation }: Props) {
     try {
       const data = await getPedido(id);
       setPedido(data);
+      yaCargado.current = true;
     } catch {
       if (!silent) {
         Alert.alert('Error', 'No se pudo cargar el pedido.');
@@ -71,18 +79,22 @@ export default function PedidoDetailScreen({ route, navigation }: Props) {
 
   async function handleEstatus(nuevoEstatus: 'TODO' | 'DONE' | 'CANCELED') {
     const label = nuevoEstatus === 'DONE' ? 'entregado' : nuevoEstatus === 'CANCELED' ? 'cancelado' : 'por hacer';
+    const cancelar = nuevoEstatus === 'CANCELED';
+    // Los botones dicen lo que hacen: «Cancelar» sería ambiguo al cancelar un pedido
     Alert.alert(
-      'Confirmar',
-      `¿Marcar el pedido como ${label}?`,
+      cancelar ? '¿Cancelar este pedido?' : `¿Marcar el pedido como ${label}?`,
+      `${pedido?.cliente ?? ''}. Después ya no se puede editar.`,
       [
-        { text: 'Cancelar', style: 'cancel' },
+        { text: cancelar ? 'Conservar pedido' : 'Volver', style: 'cancel' },
         {
-          text: 'Confirmar',
+          text: cancelar ? 'Cancelar pedido' : `Marcar ${label}`,
+          style: cancelar ? 'destructive' : 'default',
           onPress: async () => {
             setIsSaving(true);
             try {
               await updatePedido(id, buildPayload({ estatus: nuevoEstatus }));
               await loadPedido(true);
+              avisar(`Pedido ${label}`);
             } catch {
               Alert.alert('Error', 'No se pudo actualizar el estatus.');
             } finally {
@@ -94,11 +106,25 @@ export default function PedidoDetailScreen({ route, navigation }: Props) {
     );
   }
 
+  // Un toque accidental daría por cobrado el total
+  function confirmarPagado() {
+    if (!pedido) return;
+    Alert.alert(
+      '¿Ya pagó todo?',
+      `El pedido de ${pedido.cliente} quedará como pagado: ${formatMoney(pedido.total)}.`,
+      [
+        { text: 'Volver', style: 'cancel' },
+        { text: 'Marcar pagado', onPress: () => handlePago('PAGADO') },
+      ]
+    );
+  }
+
   async function handlePago(nuevoEstatus: 'ABONADO' | 'PAGADO') {
     setIsSaving(true);
     try {
       await updatePedido(id, buildPayload({ estatusPago: nuevoEstatus }));
       await loadPedido(true);
+      avisar(nuevoEstatus === 'PAGADO' ? 'Pedido pagado' : 'Pago actualizado');
     } catch {
       Alert.alert('Error', 'No se pudo actualizar el pago.');
     } finally {
@@ -109,9 +135,10 @@ export default function PedidoDetailScreen({ route, navigation }: Props) {
   async function handleAddAbono() {
     const monto = parseFloat(abonoMonto.replace(',', '.'));
     if (isNaN(monto) || monto <= 0) {
-      Alert.alert('Validación', 'Ingresa un monto válido mayor a 0.');
+      setAbonoError('Escribe un monto mayor a 0.');
       return;
     }
+    setAbonoError('');
     const now = new Date();
     const newAbono: Abono = {
       monto,
@@ -132,6 +159,7 @@ export default function PedidoDetailScreen({ route, navigation }: Props) {
       setShowAbonoModal(false);
       setAbonoMonto('');
       await loadPedido(true);
+      avisar(`Abono de ${formatMoney(monto)} registrado`);
     } catch {
       Alert.alert('Error', 'No se pudo registrar el abono.');
     } finally {
@@ -141,10 +169,10 @@ export default function PedidoDetailScreen({ route, navigation }: Props) {
 
   async function handleDelete() {
     Alert.alert(
-      'Eliminar pedido',
-      '¿Estás seguro? Esta acción no se puede deshacer.',
+      '¿Eliminar este pedido?',
+      `Se borrará el pedido de ${pedido?.cliente ?? ''}. Esta acción no se puede deshacer.`,
       [
-        { text: 'Cancelar', style: 'cancel' },
+        { text: 'Conservar pedido', style: 'cancel' },
         {
           text: 'Eliminar',
           style: 'destructive',
@@ -152,6 +180,7 @@ export default function PedidoDetailScreen({ route, navigation }: Props) {
             setIsSaving(true);
             try {
               await deletePedido(id);
+              avisar('Pedido eliminado');
               navigation.goBack();
             } catch {
               Alert.alert('Error', 'No se pudo eliminar el pedido.');
@@ -163,286 +192,214 @@ export default function PedidoDetailScreen({ route, navigation }: Props) {
     );
   }
 
+  // Lo poco frecuente y lo irreversible viven en «Más», lejos de los botones de todos los días
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      headerRight: () => <BotonIcono icon="more-horizontal" label="Más acciones" onPress={() => setShowMas(true)} disabled={!pedido} />,
+    });
+  }, [navigation, pedido]);
+
   if (isLoading) {
-    return <ActivityIndicator style={styles.loader} size="large" color={colors.primary} />;
+    return <View style={styles.container}><View style={contenido}><Esqueleto renglones={4} /></View></View>;
   }
 
   if (!pedido) return null;
 
   const isClosed = pedido.estatus === 'DONE' || pedido.estatus === 'CANCELED';
+  const cancelado = pedido.estatus === 'CANCELED';
+  const pagado = pedido.estatusPago === 'PAGADO';
 
-  const fecha = tsToDate(pedido.fechaEntrega);
-  const fechaStr = fecha.toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-  const horaStr = fecha.toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' });
-
+  const fecha = fechaDe(pedido.fechaEntrega);
   const productos = pedido.productos ?? [];
   const total = pedido.total ?? 0;
   const abonos = pedido.abonos ?? [];
-  const totalAbonado = abonos.reduce((s, a) => s + a.monto, 0);
-  const falta = pedido.estatusPago === 'PAGADO' ? 0 : Math.max(0, total - totalAbonado);
+  const falta = porCobrar(pedido);
+  const recibido = pagado ? total : sumaAbonos(pedido);
+  const avance = total > 0 ? Math.min((recibido / total) * 100, 100) : 0;
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      {/* ── Encabezado: quién, cuándo, dónde y qué sigue ── */}
-      <View style={styles.hero}>
-        <View style={styles.heroTop}>
-          <Text style={styles.cliente}>{pedido.cliente ?? 'Sin nombre'}</Text>
-          <Badge type="estatus" value={pedido.estatus} />
-        </View>
-        <InfoLine icon="calendar-outline" text={`${fechaStr}, ${horaStr}`} />
-        <InfoLine icon="location-outline" text={pedido.lugarEntrega || 'Sin lugar de entrega'} />
+    <>
+      <ScrollView style={styles.container} contentContainerStyle={[contenido, styles.content]}>
+        {/* ── Encabezado: quién, cuándo, dónde y qué sigue ── */}
+        <View style={styles.hero}>
+          <Text style={type.heading} accessibilityRole="header">{pedido.cliente ?? 'Sin nombre'}</Text>
+          <View style={styles.infoLine}>
+            <Icono name="calendar" size={16} color={colors.textSecondary} />
+            <Text style={[type.body, type.tabular, styles.flex]}>{diaLargo(fecha)}, {hora(fecha)}</Text>
+          </View>
+          <View style={styles.infoLine}>
+            <Icono name="map-pin" size={16} color={colors.textSecondary} />
+            <Text style={[type.body, styles.flex]}>{pedido.lugarEntrega || 'Sin lugar de entrega'}</Text>
+          </View>
+          <EstadoPedido estatus={pedido.estatus} />
 
-        {isClosed ? (
-          <Text style={styles.closedNote}>
-            {pedido.estatus === 'DONE'
-              ? 'Este pedido ya se entregó y no se puede editar.'
-              : 'Este pedido está cancelado y no se puede editar.'}
-          </Text>
-        ) : (
-          <View style={styles.heroActions}>
-            <Button
-              label="Marcar como entregado"
-              icon="checkmark-circle-outline"
-              onPress={() => handleEstatus('DONE')}
-              disabled={isSaving}
-            />
+          {isClosed ? (
+            <Text style={type.meta}>
+              {cancelado
+                ? 'Este pedido está cancelado y no se puede editar.'
+                : 'Este pedido ya se entregó y no se puede editar.'}
+            </Text>
+          ) : (
+            <View style={styles.actionsRow}>
+              <Button label="Marcar entregado" icon="check" onPress={() => handleEstatus('DONE')} disabled={isSaving} style={styles.principal} />
+              <Button label="Editar" variant="secondary" icon="edit-2" onPress={() => navigation.navigate('PedidoForm', { id })} disabled={isSaving} />
+            </View>
+          )}
+        </View>
+
+        {/* ── Notas: alergias y avisos, antes que los productos ── */}
+        {!!pedido.detalles && (
+          <View style={styles.notas}>
+            <Text style={[type.label, styles.notasTexto]}>Notas</Text>
+            <Text style={[type.body, styles.notasTexto]}>{pedido.detalles}</Text>
+          </View>
+        )}
+
+        {/* ── Productos ── */}
+        <Section title="Productos" detalle={productos.length > 0 ? contarPiezas(productos) : undefined} alRas>
+          {productos.length === 0 ? (
+            <Text style={[type.meta, styles.vacio]}>Este pedido no tiene productos.</Text>
+          ) : (
+            productos.map((item, idx) => (
+              <View key={item.id ?? idx} style={[styles.productoRow, idx > 0 && styles.linea]}>
+                <FotoProducto uri={item.producto?.imagen} size={48} />
+                <View style={styles.flex}>
+                  <Text style={type.strong}>{item.cantidad} {item.producto?.name ?? 'Producto'}</Text>
+                  <Text style={[type.meta, type.tabular]}>
+                    {item.size?.size && item.size.size !== 'Por defecto' ? `${item.size.size}, ` : ''}{formatMoney(item.size?.price)} c/u
+                  </Text>
+                  {!!item.caracteristicas && <Text style={type.bodySm}>{item.caracteristicas}</Text>}
+                </View>
+                <Text style={type.money}>{formatMoney(item.subtotal)}</Text>
+              </View>
+            ))
+          )}
+          <View style={[styles.totalRow, styles.linea]}>
+            <Text style={type.strong}>Total</Text>
+            <Text style={[type.heading, type.tabular]}>{formatMoney(total)}</Text>
+          </View>
+        </Section>
+
+        {/* ── Pago ── */}
+        <Section title="Pago" detalle={`${PAGO_LABEL[pedido.estatusPago] ?? pedido.estatusPago}, ${TIPO_PAGO_LABEL[pedido.tipoPago ?? 'EFECTIVO'].toLowerCase()}`}>
+          <View>
+            <Text style={type.meta}>{cancelado ? 'Pedido cancelado, sin cobro' : pagado ? 'Cobrado' : 'Falta por cobrar'}</Text>
+            <Text style={[type.figure, falta > 0 && styles.debe, cancelado && styles.apagado]}>
+              {formatMoney(cancelado ? 0 : pagado ? total : falta)}
+            </Text>
+            {!cancelado && (
+              <>
+                <View
+                  style={styles.avance}
+                  accessible
+                  accessibilityRole="progressbar"
+                  accessibilityLabel="Avance del pago"
+                  accessibilityValue={{ min: 0, max: 100, now: Math.round(avance) }}
+                >
+                  <View style={[styles.avanceLleno, { width: `${avance}%` }]} />
+                </View>
+                <Text style={[type.meta, type.tabular]}>{formatMoney(recibido)} de {formatMoney(total)}</Text>
+              </>
+            )}
+          </View>
+
+          {abonos.length > 0 && (
+            <View style={[styles.abonos, styles.linea]}>
+              <Text style={type.label}>Abonos</Text>
+              {abonos.map((abono, idx) => (
+                <View key={idx} style={styles.abonoRow}>
+                  <Text style={[type.meta, styles.flex]}>{diaLargo(fechaDe(abono.fecha))}</Text>
+                  <Text style={[type.bodySm, type.tabular]}>{formatMoney(abono.monto)}</Text>
+                </View>
+              ))}
+            </View>
+          )}
+
+          {!pagado && (
             <View style={styles.actionsRow}>
               <Button
-                label="Editar"
+                label="Registrar abono"
                 variant="secondary"
-                icon="create-outline"
-                onPress={() => navigation.navigate('PedidoForm', { id })}
+                icon="plus"
+                compact
+                onPress={() => { setAbonoMonto(''); setAbonoError(''); setShowAbonoModal(true); }}
                 disabled={isSaving}
-                style={styles.flex}
+                style={styles.principal}
               />
-              <Button
-                label="Cancelar pedido"
-                variant="danger"
-                onPress={() => handleEstatus('CANCELED')}
-                disabled={isSaving}
-                style={styles.flex}
-              />
+              <Button label="Ya pagó todo" variant="secondary" icon="check" compact onPress={confirmarPagado} disabled={isSaving} style={styles.principal} />
             </View>
-          </View>
-        )}
-      </View>
-
-      {/* ── Productos ── */}
-      <Section title="Productos">
-        {productos.length === 0 ? (
-          <Text style={type.meta}>Este pedido no tiene productos.</Text>
-        ) : (
-          productos.map((item, idx) => (
-            <View key={item.id ?? idx} style={[styles.productoRow, idx > 0 && styles.productoDivider]}>
-              {item.producto?.imagen ? (
-                <Image source={{ uri: item.producto.imagen }} style={styles.thumb} resizeMode="cover" />
-              ) : (
-                <View style={[styles.thumb, styles.thumbPlaceholder]}>
-                  <Ionicons name="image-outline" size={18} color={colors.textMuted} />
-                </View>
-              )}
-              <View style={styles.flex}>
-                <Text style={styles.productoNombre}>{item.producto?.name ?? 'Producto'}</Text>
-                <Text style={type.meta}>{item.size?.size ?? ''} × {item.cantidad}</Text>
-                {!!item.caracteristicas && <Text style={type.caption}>{item.caracteristicas}</Text>}
-              </View>
-              <Text style={type.money}>{formatMoney(item.subtotal)}</Text>
-            </View>
-          ))
-        )}
-        <View style={styles.totalRow}>
-          <Text style={type.section}>Total</Text>
-          <Text style={styles.totalValue}>{formatMoney(total)}</Text>
-        </View>
-      </Section>
-
-      {/* ── Notas ── */}
-      {pedido.detalles ? (
-        <Section title="Notas">
-          <Text style={styles.notas}>{pedido.detalles}</Text>
+          )}
         </Section>
-      ) : null}
+      </ScrollView>
 
-      {/* ── Pago ── */}
-      <Section
-        title="Pago"
-        aside={<Badge type="pago" value={pedido.estatusPago} />}
-      >
-        <SummaryRow label="Método" value={pedido.tipoPago === 'TRANSFERENCIA' ? 'Transferencia' : 'Efectivo'} plain />
-        <SummaryRow label="Total" value={formatMoney(total)} />
-        {abonos.length > 0 && <SummaryRow label="Abonado" value={formatMoney(totalAbonado)} />}
-        {falta > 0 && <SummaryRow label="Falta por cobrar" value={formatMoney(falta)} urgent />}
+      {/* Fuera del ScrollView: dentro, el primer toque con el teclado abierto solo lo cerraría */}
+      {/* ── Más acciones ── */}
+      <Hoja visible={showMas} onClose={() => setShowMas(false)} titulo="Más acciones" detalle={pedido.cliente}>
+        <View style={styles.menu}>
+          {!isClosed && (
+            <Button label="Cancelar pedido" variant="ghost" icon="x-circle" style={styles.opcion} disabled={isSaving} onPress={() => { setShowMas(false); handleEstatus('CANCELED'); }} />
+          )}
+          <Button label="Eliminar pedido" variant="dangerGhost" icon="trash-2" style={styles.opcion} disabled={isSaving} onPress={() => { setShowMas(false); handleDelete(); }} />
+        </View>
+      </Hoja>
 
-        {abonos.length > 0 && (
-          <View style={styles.abonos}>
-            <Text style={type.label}>Abonos</Text>
-            {abonos.map((abono, idx) => (
-              <View key={idx} style={styles.abonoRow}>
-                <Text style={[type.meta, styles.flex]}>
-                  {tsToDate(abono.fecha).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' })}
-                </Text>
-                <Text style={styles.abonoMonto}>{formatMoney(abono.monto)}</Text>
-              </View>
-            ))}
-          </View>
-        )}
-
-        {pedido.estatusPago !== 'PAGADO' && (
-          <View style={styles.pagoActions}>
-            <Button
-              label="Registrar abono"
-              variant="secondary"
-              icon="add-circle-outline"
-              onPress={() => { setAbonoMonto(''); setShowAbonoModal(true); }}
-              disabled={isSaving}
-            />
-            <Button
-              label="Marcar como pagado"
-              variant="ghost"
-              onPress={() => handlePago('PAGADO')}
-              disabled={isSaving}
-            />
-          </View>
-        )}
-      </Section>
-
-      {/* ── Zona destructiva, separada del resto ── */}
-      <Button
-        label="Eliminar pedido"
-        variant="danger"
-        icon="trash-outline"
-        onPress={handleDelete}
-        disabled={isSaving}
-        style={styles.deleteButton}
-      />
-
-      {/* ── Modal: registrar abono ── */}
-      <Modal
+      {/* ── Registrar abono ── */}
+      <Hoja
         visible={showAbonoModal}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setShowAbonoModal(false)}
+        onClose={() => setShowAbonoModal(false)}
+        titulo="Registrar abono"
+        foco={abonoRef}
+        detalle={falta > 0 ? `Falta por cobrar ${formatMoney(falta)}` : undefined}
       >
-        <KeyboardAvoidingView
-          style={modalStyles.overlay}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        >
-          <View style={modalStyles.card}>
-            <Text style={type.title}>Registrar abono</Text>
-            {falta > 0 && <Text style={type.meta}>Falta por cobrar {formatMoney(falta)}</Text>}
-
-            <TextInput
-              style={modalStyles.input}
+        <View style={styles.hoja}>
+          <Field label="Monto" error={abonoError || undefined} hint={`Se registra con fecha de hoy, ${diaLargo(new Date()).toLowerCase()}.`}>
+            <Input
+              ref={abonoRef}
+              style={styles.monto}
               value={abonoMonto}
-              onChangeText={setAbonoMonto}
+              onChangeText={(t) => { setAbonoMonto(t); setAbonoError(''); }}
               keyboardType="decimal-pad"
               placeholder="$0"
-              placeholderTextColor={colors.textMuted}
-              autoFocus
+              invalid={!!abonoError}
+              returnKeyType="done"
+              onSubmitEditing={handleAddAbono}
               accessibilityLabel="Monto del abono"
             />
-            <Text style={[type.caption, modalStyles.center]}>
-              Se registra con fecha de hoy, {new Date().toLocaleDateString('es-MX', { day: 'numeric', month: 'long' })}.
-            </Text>
-
-            <View style={styles.actionsRow}>
-              <Button label="Cancelar" variant="secondary" onPress={() => setShowAbonoModal(false)} style={styles.flex} />
-              <Button label="Guardar abono" onPress={handleAddAbono} loading={isSaving} style={styles.flex} />
-            </View>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
-    </ScrollView>
-  );
-}
-
-function InfoLine({ icon, text }: { icon: keyof typeof Ionicons.glyphMap; text: string }) {
-  return (
-    <View style={styles.infoLine}>
-      <Ionicons name={icon} size={18} color={colors.textSecondary} />
-      <Text style={[type.body, styles.flex]}>{text}</Text>
-    </View>
-  );
-}
-
-// plain: el valor es texto, no un monto
-function SummaryRow({ label, value, urgent = false, plain = false }: { label: string; value: string; urgent?: boolean; plain?: boolean }) {
-  return (
-    <View style={styles.summaryRow}>
-      <Text style={[type.meta, urgent && styles.urgentText]}>{label}</Text>
-      <Text style={[plain ? type.body : type.money, urgent && styles.urgentText]}>{value}</Text>
-    </View>
+          </Field>
+          <Button label="Guardar abono" onPress={handleAddAbono} loading={isSaving} />
+        </View>
+      </Hoja>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  loader: { flex: 1 },
   flex: { flex: 1 },
   container: { flex: 1, backgroundColor: colors.background },
-  content: { padding: space.lg, paddingBottom: space.xxl },
+  content: { padding: space.lg, paddingTop: space.xs, paddingBottom: space.xxl, gap: space.lg },
+  linea: { borderTopWidth: 1, borderTopColor: colors.border },
   // ── Encabezado ──
-  hero: { paddingBottom: space.lg, gap: space.sm },
-  heroTop: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginBottom: space.xs },
-  cliente: { ...type.figure, flex: 1 },
-  infoLine: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm },
-  closedNote: { ...type.meta, marginTop: space.sm },
-  heroActions: { gap: space.sm, marginTop: space.md },
-  actionsRow: { flexDirection: 'row', gap: space.sm },
+  hero: { gap: space.sm, paddingBottom: space.xs },
+  infoLine: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  // Con letra grande los botones pasan al siguiente renglón en vez de cortarse
+  actionsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  principal: { flexGrow: 1 },
+  notas: { backgroundColor: colors.warningBg, borderWidth: 1, borderColor: colors.warningBorder, borderRadius: radius.lg, paddingHorizontal: space.lg, paddingVertical: space.md },
+  notasTexto: { color: colors.warningText },
   // ── Productos ──
-  productoRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md },
-  productoDivider: { borderTopWidth: 1, borderTopColor: colors.borderLight },
-  thumb: { width: 48, height: 48, borderRadius: radius.sm, backgroundColor: colors.background },
-  thumbPlaceholder: { alignItems: 'center', justifyContent: 'center' },
-  productoNombre: { fontSize: fontSize.md, fontWeight: '600', color: colors.textPrimary },
-  totalRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'baseline',
-    marginTop: space.sm,
-    paddingTop: space.md,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-  },
-  totalValue: { ...type.title },
-  notas: { ...type.body, lineHeight: 24 },
+  vacio: { padding: space.lg },
+  productoRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.md },
+  totalRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: space.lg, paddingVertical: space.md },
   // ── Pago ──
-  summaryRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: space.xs },
-  urgentText: { color: colors.dangerText, fontWeight: '600' },
-  abonos: {
-    marginTop: space.md,
-    paddingTop: space.md,
-    borderTopWidth: 1,
-    borderTopColor: colors.borderLight,
-    gap: space.xs,
-  },
-  abonoRow: { flexDirection: 'row', alignItems: 'center' },
-  abonoMonto: { ...type.bodySm, fontWeight: '600', color: colors.successText },
-  pagoActions: { gap: space.xs, marginTop: space.lg },
-  deleteButton: { marginTop: space.lg },
-});
-
-// ─── Modal ────────────────────────────────────────────────────────────────────
-const modalStyles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: 'rgba(59, 36, 22, 0.45)',
-    justifyContent: 'center',
-    padding: space.xl,
-  },
-  card: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    padding: space.xl,
-    gap: space.md,
-  },
-  input: {
-    ...inputBox,
-    minHeight: 64,
-    fontFamily: fonts.displayBold,
-    fontSize: fontSize.xl,
-    color: colors.textPrimary,
-    textAlign: 'center',
-    marginTop: space.sm,
-  },
-  center: { textAlign: 'center' },
+  debe: { color: colors.dangerText },
+  apagado: { color: colors.textSecondary },
+  avance: { height: 8, borderRadius: radius.pill, backgroundColor: colors.neutralBg, overflow: 'hidden', marginVertical: space.sm },
+  avanceLleno: { height: '100%', borderRadius: radius.pill, backgroundColor: colors.successText },
+  abonos: { paddingTop: space.md, gap: space.xs },
+  abonoRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  // ── Hojas ──
+  menu: { paddingHorizontal: space.sm },
+  opcion: { alignItems: 'flex-start', paddingHorizontal: space.sm },
+  hoja: { paddingHorizontal: space.lg, paddingTop: space.sm, gap: space.lg },
+  monto: { minHeight: 64, fontFamily: fonts.display, fontSize: fontSize.xl, textAlign: 'center' },
 });

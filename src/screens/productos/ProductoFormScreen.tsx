@@ -1,22 +1,28 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  View, Text, TextInput, TouchableOpacity, ScrollView,
-  StyleSheet, Alert, ActivityIndicator, Switch, Image, Linking,
-  Modal, KeyboardAvoidingView, Platform,
+  ActivityIndicator, Alert, Image, Linking, Pressable, ScrollView, StyleSheet, Text, View, type TextInput,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { Ionicons } from '@expo/vector-icons';
 import { useQueryClient } from '@tanstack/react-query';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { getProducto, createProducto, updateProducto, uploadImagen } from '../../api/productos';
 import { getCategorias, createCategoria } from '../../api/categorias';
-import Section from '../../components/ui/Section';
-import Chip from '../../components/ui/Chip';
+import { Interruptor } from '../../components/productos/ProductoCard';
+import { avisar } from '../../components/ui/Aviso';
+import BarraGuardar from '../../components/ui/BarraGuardar';
 import Button from '../../components/ui/Button';
-import { Field, Input, inputBox } from '../../components/ui/Field';
+import Chip, { GrupoChips } from '../../components/ui/Chip';
+import Esqueleto from '../../components/ui/Esqueleto';
+import EvitaTeclado from '../../components/ui/EvitaTeclado';
+import { Field, Input, MensajeError } from '../../components/ui/Field';
+import Hoja from '../../components/ui/Hoja';
+import Icono from '../../components/ui/Icono';
+import Section from '../../components/ui/Section';
+import { useAvisoCambios } from '../../hooks/useAvisoCambios';
 import colors from '../../theme/colors';
-import { fontSize, radius, space, type } from '../../theme/tokens';
-import type { Categoria, SizeTag, ProductoSize } from '../../types';
+import { contenido, radius, space, touch, type } from '../../theme/tokens';
+import { categoriaLabel } from '../../utils/texto';
+import type { Categoria, ProductoFormPayload, SizeTag, ProductoSize } from '../../types';
 import type { ProductosStackParamList } from '../../navigation/TabNavigator';
 
 type Props = NativeStackScreenProps<ProductosStackParamList, 'ProductoForm'>;
@@ -32,6 +38,13 @@ function toCategoriaNombre(texto: string): string {
     .trim()
     .replace(/\s+/g, '_')
     .replace(/[^a-z_]/g, '');
+}
+
+interface Errores {
+  nombre?: string;
+  descripcion?: string;
+  categoria?: string;
+  sizes?: string;
 }
 
 export default function ProductoFormScreen({ route, navigation }: Props) {
@@ -56,22 +69,40 @@ export default function ProductoFormScreen({ route, navigation }: Props) {
 
   const [categorias, setCategorias] = useState<Categoria[]>([]);
 
+  const [errores, setErrores] = useState<Errores>({});
+  const [cambios, setCambios] = useState(false);
+  const { permitirSalida } = useAvisoCambios(cambios);
+  const scrollRef = useRef<ScrollView>(null);
+  const nombreRef = useRef<TextInput>(null);
+  const descripcionRef = useRef<TextInput>(null);
+  const categoriaRef = useRef<TextInput>(null);
+  const infoY = useRef(0);
+  const sizesY = useRef(0);
+
+  // Marca que hay cambios sin guardar y quita el error del campo que se está corrigiendo
+  function editado(campo?: keyof Errores) {
+    setCambios(true);
+    if (campo) setErrores((prev) => ({ ...prev, [campo]: undefined }));
+  }
+
   // Nueva categoría desde el formulario
   const queryClient = useQueryClient();
   const [showNuevaCategoria, setShowNuevaCategoria] = useState(false);
   const [nuevaCategoria, setNuevaCategoria] = useState('');
+  const [categoriaError, setCategoriaError] = useState('');
   const [isCreatingCategoria, setIsCreatingCategoria] = useState(false);
   const nuevaCategoriaNombre = toCategoriaNombre(nuevaCategoria);
 
   async function handleCrearCategoria() {
     if (!nuevaCategoriaNombre) {
-      Alert.alert('Validación', 'Escribe el nombre de la categoría.');
+      setCategoriaError('Escribe el nombre de la categoría.');
       return;
     }
     const existente = categorias.find((c) => c.descripcion === nuevaCategoriaNombre);
     if (existente) {
       // Ya existe: solo la selecciona en lugar de duplicarla
       setCategoriaId(existente.id);
+      editado('categoria');
       setShowNuevaCategoria(false);
       return;
     }
@@ -81,7 +112,10 @@ export default function ProductoFormScreen({ route, navigation }: Props) {
       const data = await getCategorias();
       setCategorias(data);
       const creada = data.find((c) => c.descripcion === nuevaCategoriaNombre);
-      if (creada) setCategoriaId(creada.id);
+      if (creada) {
+        setCategoriaId(creada.id);
+        editado('categoria');
+      }
       // La lista de productos cachea las categorías para sus filtros
       queryClient.invalidateQueries({ queryKey: ['categorias'] });
       setShowNuevaCategoria(false);
@@ -156,6 +190,7 @@ export default function ProductoFormScreen({ route, navigation }: Props) {
       const url = await uploadImagen(uri);
       if (!url) throw new Error('URL vacía');
       setImagenUrl(url);
+      setCambios(true);
     } catch {
       Alert.alert('Error', 'No se pudo subir la imagen. Intenta de nuevo.');
       setImagenUri('');
@@ -166,6 +201,7 @@ export default function ProductoFormScreen({ route, navigation }: Props) {
   }
 
   function toggleSize(size: SizeTag) {
+    editado('sizes');
     setSizesActivos((prev) => {
       const next = new Set(prev);
       if (next.has(size)) { next.delete(size); } else { next.add(size); }
@@ -180,13 +216,22 @@ export default function ProductoFormScreen({ route, navigation }: Props) {
   }
 
   async function handleSave() {
-    if (nombre.trim().length < 3) return Alert.alert('Validación', 'El nombre debe tener al menos 3 caracteres.');
-    if (descripcion.trim().length === 0) return Alert.alert('Validación', 'La descripción es requerida.');
-    if (descripcion.length > 200) return Alert.alert('Validación', 'La descripción no puede superar 200 caracteres.');
-    if (!categoriaId) return Alert.alert('Validación', 'Selecciona una categoría.');
-    if (sizesActivos.size === 0) return Alert.alert('Validación', 'Activa al menos un tamaño.');
     const sizes = buildSizes();
-    if (sizes.some((s) => s.price <= 0)) return Alert.alert('Validación', 'Todos los tamaños activos deben tener un precio mayor a 0.');
+    const nuevos: Errores = {};
+    if (nombre.trim().length < 3) nuevos.nombre = 'Escribe un nombre de al menos 3 caracteres.';
+    if (descripcion.trim().length === 0) nuevos.descripcion = 'Escribe una descripción.';
+    else if (descripcion.length > 200) nuevos.descripcion = 'La descripción no puede superar 200 caracteres.';
+    if (!categoriaId) nuevos.categoria = 'Elige una categoría.';
+    if (sizesActivos.size === 0) nuevos.sizes = 'Activa al menos un tamaño.';
+    else if (sizes.some((s) => s.price <= 0)) nuevos.sizes = 'Escribe un precio mayor a 0 en cada tamaño activo.';
+    setErrores(nuevos);
+    if (Object.keys(nuevos).length > 0) {
+      const y = nuevos.nombre || nuevos.descripcion || nuevos.categoria ? infoY.current : sizesY.current;
+      scrollRef.current?.scrollTo({ y, animated: true });
+      if (nuevos.nombre) nombreRef.current?.focus();
+      else if (nuevos.descripcion) descripcionRef.current?.focus();
+      return;
+    }
 
     const payload: Record<string, unknown> = {
       name: nombre.trim(),
@@ -205,277 +250,229 @@ export default function ProductoFormScreen({ route, navigation }: Props) {
       if (isEdit) {
         await updateProducto(editId!, payload);
       } else {
-        await createProducto(payload);
+        await createProducto(payload as unknown as ProductoFormPayload);
       }
+      permitirSalida();
+      avisar(isEdit ? 'Cambios guardados' : 'Producto creado');
       navigation.goBack();
     } catch {
-      Alert.alert('Error', 'No se pudo guardar el producto.');
+      Alert.alert('No se guardó el producto', 'Revisa la conexión a internet e inténtalo de nuevo. Lo que escribiste sigue aquí.');
     } finally {
       setIsSaving(false);
     }
   }
 
   if (isLoading) {
-    return <ActivityIndicator style={styles.loader} size="large" color={colors.primary} />;
+    return <View style={styles.container}><View style={contenido}><Esqueleto renglones={4} /></View></View>;
   }
 
   const imagenPreview = imagenUri || imagenUrl;
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      {/* ── Imagen ── */}
-      <TouchableOpacity
-        style={styles.imagePicker}
-        onPress={handlePickImage}
-        disabled={isUploading}
-        accessibilityRole="button"
-        accessibilityLabel={imagenPreview ? 'Cambiar imagen' : 'Agregar imagen'}
-      >
-        {imagenPreview ? (
-          <>
-            <Image source={{ uri: imagenPreview }} style={styles.imagePreview} resizeMode="cover" />
-            {!isUploading && (
-              <View style={styles.imageBadge}>
-                <Ionicons name="camera-outline" size={16} color={colors.textOnPrimary} />
-                <Text style={styles.imageBadgeText}>Cambiar</Text>
-              </View>
-            )}
-          </>
-        ) : (
-          <View style={styles.imagePlaceholder}>
-            <Ionicons name="camera-outline" size={28} color={colors.textSecondary} />
-            <Text style={type.meta}>Agregar imagen</Text>
-          </View>
-        )}
-        {isUploading && (
-          <View style={styles.uploadingOverlay}>
-            <ActivityIndicator color={colors.textOnPrimary} />
-            <Text style={styles.uploadingText}>Subiendo imagen…</Text>
-          </View>
-        )}
-      </TouchableOpacity>
-
-      {/* ── Información ── */}
-      <Section title="Información">
-        <Field label="Nombre" required hint="Mínimo 3 caracteres.">
-          <Input value={nombre} onChangeText={setNombre} placeholder="Nombre del producto" />
-        </Field>
-
-        <Field label="Descripción" required hint={`${descripcion.length} de 200 caracteres.`}>
-          <Input
-            value={descripcion}
-            onChangeText={(t) => setDescripcion(t.slice(0, 200))}
-            placeholder="Sabor, relleno, decoración…"
-            multiline
-          />
-        </Field>
-
-        <Field
-          label="Categoría"
-          required
-          aside={
-            <TouchableOpacity
-              style={styles.addCategoria}
-              onPress={() => { setNuevaCategoria(''); setShowNuevaCategoria(true); }}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Nueva categoría"
-            >
-              <Ionicons name="add" size={18} color={colors.primary} />
-            </TouchableOpacity>
-          }
+    <EvitaTeclado style={styles.container}>
+      <ScrollView ref={scrollRef} contentContainerStyle={[contenido, styles.content]} keyboardShouldPersistTaps="handled">
+        {/* ── Foto ── */}
+        <Pressable
+          style={({ pressed }) => [styles.imagePicker, !imagenPreview && styles.imageVacia, pressed && styles.presionado]}
+          onPress={handlePickImage}
+          disabled={isUploading}
+          accessibilityRole="button"
+          accessibilityLabel={imagenPreview ? 'Cambiar foto' : 'Agregar foto'}
+          accessibilityState={{ busy: isUploading }}
         >
-          <View style={styles.chipsRow}>
-            {categorias.map((cat) => (
-              <Chip
-                key={cat.id}
-                label={cat.descripcion}
-                selected={categoriaId === cat.id}
-                onPress={() => setCategoriaId(cat.id)}
-              />
-            ))}
-          </View>
-        </Field>
-
-        <View style={styles.switchRow}>
-          <View style={styles.flex}>
-            <Text style={styles.switchTitle}>Disponible</Text>
-            <Text style={type.caption}>Solo los productos disponibles aparecen al crear pedidos.</Text>
-          </View>
-          <Switch
-            value={estatus}
-            onValueChange={setEstatus}
-            trackColor={{ false: colors.neutralBorder, true: colors.successBorder }}
-            thumbColor={estatus ? colors.successText : colors.surface}
-          />
-        </View>
-      </Section>
-
-      {/* ── Tamaños y precios ── */}
-      <Section title="Tamaños y precios">
-        <Text style={[type.caption, styles.sizesHint]}>Elige los tamaños que vendes y escribe su precio.</Text>
-        {ALL_SIZES.map((size, idx) => {
-          const activo = sizesActivos.has(size);
-          return (
-            <View key={size} style={[styles.sizeRow, idx > 0 && styles.sizeDivider]}>
-              <TouchableOpacity
-                style={styles.sizeToggle}
-                onPress={() => toggleSize(size)}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: activo }}
-              >
-                <Ionicons
-                  name={activo ? 'checkbox' : 'square-outline'}
-                  size={22}
-                  color={activo ? colors.textPrimary : colors.textMuted}
-                />
-                <Text style={[type.body, !activo && styles.sizeInactive]}>{size}</Text>
-              </TouchableOpacity>
-              {activo && (
-                <View style={styles.priceInputWrap}>
-                  <Text style={styles.priceSymbol}>$</Text>
-                  <TextInput
-                    style={styles.priceInput}
-                    value={precios[size]}
-                    onChangeText={(t) => setPrecios((prev) => ({ ...prev, [size]: t }))}
-                    placeholder="0"
-                    placeholderTextColor={colors.textMuted}
-                    keyboardType="numeric"
-                    accessibilityLabel={`Precio ${size}`}
-                  />
+          {imagenPreview ? (
+            <>
+              <Image source={{ uri: imagenPreview }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+              {!isUploading && (
+                <View style={styles.imageBadge}>
+                  <Icono name="camera" size={16} />
+                  <Text style={type.label}>Cambiar foto</Text>
                 </View>
               )}
+            </>
+          ) : (
+            <View style={styles.imagePlaceholder}>
+              <Icono name="camera" size={24} color={colors.primary} />
+              <Text style={type.strong}>Agregar foto</Text>
+              <Text style={type.meta}>Se elige de tu galería.</Text>
             </View>
-          );
-        })}
-      </Section>
+          )}
+          {isUploading && (
+            <View style={styles.uploadingOverlay} accessibilityLiveRegion="polite">
+              <ActivityIndicator color={colors.textOnPrimary} />
+              <Text style={[type.label, styles.uploadingText]}>Subiendo foto…</Text>
+            </View>
+          )}
+        </Pressable>
 
-      <Button
-        label={isEdit ? 'Guardar cambios' : 'Crear producto'}
-        onPress={handleSave}
-        loading={isSaving}
-        disabled={isUploading}
-        style={styles.saveBtn}
-      />
+        {/* ── Información ── */}
+        <View onLayout={(e) => { infoY.current = e.nativeEvent.layout.y; }}>
+          <Section title="Información">
+            <Field label="Nombre" error={errores.nombre}>
+              <Input
+                ref={nombreRef}
+                value={nombre}
+                onChangeText={(t) => { setNombre(t); editado('nombre'); }}
+                placeholder="Pastel de tres leches"
+                invalid={!!errores.nombre}
+                accessibilityLabel="Nombre del producto"
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() => descripcionRef.current?.focus()}
+              />
+            </Field>
 
-      {/* ── Modal: nueva categoría ── */}
-      <Modal
-        visible={showNuevaCategoria}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setShowNuevaCategoria(false)}
-      >
-        <KeyboardAvoidingView
-          style={styles.overlay}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        >
-          <View style={styles.modalCard}>
-            <Text style={type.title}>Nueva categoría</Text>
+            <Field label="Descripción" error={errores.descripcion} hint={`${descripcion.length} de 200 caracteres`}>
+              <Input
+                ref={descripcionRef}
+                value={descripcion}
+                onChangeText={(t) => { setDescripcion(t.slice(0, 200)); editado('descripcion'); }}
+                placeholder="Sabor, relleno, decoración…"
+                invalid={!!errores.descripcion}
+                accessibilityLabel="Descripción"
+                multiline
+              />
+            </Field>
+
+            <Field label="Categoría" error={errores.categoria}>
+              <GrupoChips etiqueta="Categoría">
+                {categorias.map((cat) => (
+                  <Chip
+                    key={cat.id}
+                    label={categoriaLabel(cat.descripcion)}
+                    selected={categoriaId === cat.id}
+                    onPress={() => { setCategoriaId(cat.id); editado('categoria'); }}
+                  />
+                ))}
+              </GrupoChips>
+              <Button
+                label="Nueva categoría"
+                variant="ghost"
+                icon="plus"
+                compact
+                onPress={() => { setNuevaCategoria(''); setCategoriaError(''); setShowNuevaCategoria(true); }}
+                style={styles.nuevaCategoria}
+              />
+            </Field>
+          </Section>
+        </View>
+
+        {/* ── Tamaños y precios ── */}
+        <View onLayout={(e) => { sizesY.current = e.nativeEvent.layout.y; }}>
+          <Section title="Tamaños y precios" detalle="Elige los tamaños que vendes y escribe su precio." alRas>
+            {!!errores.sizes && <View style={styles.sizesError}><MensajeError>{errores.sizes}</MensajeError></View>}
+            {ALL_SIZES.map((size, idx) => {
+              const activo = sizesActivos.has(size);
+              return (
+                <View key={size} style={[styles.sizeRow, idx > 0 && styles.linea]}>
+                  <Pressable
+                    style={styles.sizeToggle}
+                    onPress={() => toggleSize(size)}
+                    accessibilityRole="checkbox"
+                    accessibilityLabel={size}
+                    accessibilityState={{ checked: activo }}
+                  >
+                    <View style={[styles.casilla, activo && styles.casillaActiva]}>
+                      {activo && <Icono name="check" size={16} color={colors.textOnPrimary} />}
+                    </View>
+                    <Text style={[type.body, styles.flex, !activo && styles.sizeInactive]}>{size}</Text>
+                  </Pressable>
+                  {activo && (
+                    <View style={styles.precio}>
+                      <Input
+                        style={styles.precioInput}
+                        value={precios[size]}
+                        onChangeText={(t) => { setPrecios((prev) => ({ ...prev, [size]: t })); editado('sizes'); }}
+                        placeholder="0"
+                        keyboardType="numeric"
+                        invalid={!!errores.sizes && !(Number(precios[size]) > 0)}
+                        accessibilityLabel={`Precio ${size}`}
+                      />
+                      <Text style={[type.body, styles.pesos]} pointerEvents="none">$</Text>
+                    </View>
+                  )}
+                </View>
+              );
+            })}
+          </Section>
+        </View>
+
+        <Section>
+          <View style={styles.switchRow}>
+            <View style={styles.flex}>
+              <Text style={type.strong}>Disponible</Text>
+              <Text style={type.meta}>Solo los productos disponibles aparecen al crear pedidos.</Text>
+            </View>
+            <Interruptor value={estatus} onValueChange={(v) => { setEstatus(v); editado(); }} label="Disponible" />
+          </View>
+        </Section>
+      </ScrollView>
+
+      <BarraGuardar label={isEdit ? 'Guardar cambios' : 'Crear producto'} onPress={handleSave} loading={isSaving} disabled={isUploading} />
+
+      {/* ── Nueva categoría ── */}
+      <Hoja visible={showNuevaCategoria} onClose={() => setShowNuevaCategoria(false)} titulo="Nueva categoría" foco={categoriaRef}>
+        <View style={styles.hoja}>
+          <Field
+            label="Nombre"
+            error={categoriaError || undefined}
+            hint={nuevaCategoriaNombre ? `Se verá como «${categoriaLabel(nuevaCategoriaNombre)}»` : 'Solo letras y espacios.'}
+          >
             <Input
+              ref={categoriaRef}
               value={nuevaCategoria}
-              onChangeText={setNuevaCategoria}
-              placeholder="Ej. pasteles de boda"
-              autoFocus
+              onChangeText={(t) => { setNuevaCategoria(t); setCategoriaError(''); }}
+              placeholder="Pasteles de boda"
               autoCorrect={false}
+              invalid={!!categoriaError}
               returnKeyType="done"
               onSubmitEditing={handleCrearCategoria}
               accessibilityLabel="Nombre de la categoría"
             />
-            {!!nuevaCategoriaNombre && nuevaCategoriaNombre !== nuevaCategoria && (
-              <Text style={type.caption}>Se guardará como {nuevaCategoriaNombre}</Text>
-            )}
-            <View style={styles.modalActions}>
-              <Button
-                label="Cancelar"
-                variant="secondary"
-                onPress={() => setShowNuevaCategoria(false)}
-                style={styles.flex}
-              />
-              <Button
-                label="Crear"
-                onPress={handleCrearCategoria}
-                loading={isCreatingCategoria}
-                style={styles.flex}
-              />
-            </View>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
-    </ScrollView>
+          </Field>
+          <Button label="Crear categoría" onPress={handleCrearCategoria} loading={isCreatingCategoria} />
+        </View>
+      </Hoja>
+    </EvitaTeclado>
   );
 }
 
 const styles = StyleSheet.create({
-  loader: { flex: 1 },
   flex: { flex: 1 },
   container: { flex: 1, backgroundColor: colors.background },
-  content: { padding: space.lg, paddingBottom: space.xxl },
-  // ── Imagen ──
-  imagePicker: {
-    width: '100%',
-    aspectRatio: 16 / 10,
-    borderRadius: radius.md,
-    overflow: 'hidden',
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: colors.border,
-    marginBottom: space.md,
-  },
-  imagePreview: { width: '100%', height: '100%' },
-  imagePlaceholder: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: space.sm },
+  content: { padding: space.lg, paddingTop: space.xs, paddingBottom: space.xl, gap: space.lg },
+  linea: { borderTopWidth: 1, borderTopColor: colors.border },
+  // ── Foto ──
+  imagePicker: { width: '100%', aspectRatio: 16 / 9, borderRadius: radius.lg, overflow: 'hidden', backgroundColor: colors.surfaceMuted },
+  imageVacia: { borderWidth: 1, borderStyle: 'dashed', borderColor: colors.input },
+  presionado: { opacity: 0.8 },
+  imagePlaceholder: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: space.xs },
   imageBadge: {
     position: 'absolute',
     right: space.md,
     bottom: space.md,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.xs,
-    paddingHorizontal: space.md,
-    paddingVertical: space.xs + 2,
-    borderRadius: radius.pill,
-    backgroundColor: 'rgba(59, 36, 22, 0.75)',
-  },
-  imageBadgeText: { color: colors.textOnPrimary, fontSize: fontSize.sm, fontWeight: '600' },
-  uploadingOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(59, 36, 22, 0.55)',
-    justifyContent: 'center',
-    alignItems: 'center',
     gap: space.sm,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    borderRadius: radius.sm,
+    backgroundColor: colors.surface,
   },
-  uploadingText: { color: colors.textOnPrimary, fontWeight: '600' },
+  uploadingOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(43, 27, 17, 0.6)', justifyContent: 'center', alignItems: 'center', gap: space.sm },
+  uploadingText: { color: colors.textOnPrimary },
   // ── Información ──
-  chipsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  nuevaCategoria: { alignSelf: 'flex-start', marginLeft: -space.md },
   switchRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  switchTitle: { ...type.body, fontWeight: '600' },
   // ── Tamaños ──
-  sizesHint: { marginBottom: space.sm },
-  sizeRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 56 },
-  sizeDivider: { borderTopWidth: 1, borderTopColor: colors.borderLight },
-  sizeToggle: { flexDirection: 'row', alignItems: 'center', gap: space.sm, width: 150, paddingVertical: space.sm },
-  sizeInactive: { color: colors.textMuted },
-  priceInputWrap: { ...inputBox, flex: 1, flexDirection: 'row', alignItems: 'center' },
-  priceSymbol: { fontSize: fontSize.md, color: colors.textSecondary, marginRight: space.xs },
-  priceInput: { flex: 1, fontSize: fontSize.md, color: colors.textPrimary, paddingVertical: 0 },
-  saveBtn: { marginTop: space.sm },
-  // ── Nueva categoría ──
-  addCategoria: {
-    width: 32,
-    height: 32,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  overlay: {
-    flex: 1,
-    backgroundColor: 'rgba(59, 36, 22, 0.45)',
-    justifyContent: 'center',
-    padding: space.xl,
-  },
-  modalCard: { backgroundColor: colors.surface, borderRadius: radius.md, padding: space.xl, gap: space.md },
-  modalActions: { flexDirection: 'row', gap: space.sm, marginTop: space.sm },
+  sizesError: { paddingHorizontal: space.lg, paddingTop: space.md },
+  sizeRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 64, paddingHorizontal: space.lg },
+  sizeToggle: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: touch.control },
+  casilla: { width: 24, height: 24, borderRadius: radius.sm / 2, borderWidth: 1.5, borderColor: colors.input, alignItems: 'center', justifyContent: 'center' },
+  casillaActiva: { backgroundColor: colors.black, borderColor: colors.black },
+  sizeInactive: { color: colors.textSecondary },
+  precio: { width: 132, justifyContent: 'center' },
+  precioInput: { paddingLeft: space.xl + space.xs, ...type.tabular },
+  pesos: { position: 'absolute', left: space.md, color: colors.textSecondary },
+  hoja: { paddingHorizontal: space.lg, paddingTop: space.sm, gap: space.lg },
 });

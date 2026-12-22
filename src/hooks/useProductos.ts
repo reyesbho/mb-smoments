@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getProductos, updateProducto } from '../api/productos';
+import { avisar } from '../components/ui/Aviso';
 import type { ProductosFiltros } from '../types';
 
 export function useProductos(filtros?: ProductosFiltros) {
@@ -15,9 +16,11 @@ export function useProductos(filtros?: ProductosFiltros) {
   const toggleEstatusMutation = useMutation({
     mutationFn: ({ id, estatus }: { id: string; estatus: boolean }) =>
       updateProducto(id, { estatus }),
-    onSuccess: () => {
+    onSuccess: (_data, { estatus }) => {
       queryClient.invalidateQueries({ queryKey: ['productos'] });
+      avisar(estatus ? 'Producto disponible para pedidos' : 'El producto ya no aparece al crear pedidos');
     },
+    onError: () => avisar('No se guardó el cambio. Revisa la conexión e inténtalo de nuevo.', 'error'),
   });
 
   return {
