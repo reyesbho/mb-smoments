@@ -1,19 +1,31 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  View, Text, TouchableOpacity, ScrollView,
-  StyleSheet, Alert, ActivityIndicator, Modal, FlatList, Image,
+  Alert, FlatList, Platform, Pressable, ScrollView, StyleSheet, Text, View, type TextInput,
 } from 'react-native';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
-import { Ionicons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { getPedido, createPedido, updatePedido } from '../../api/pedidos';
 import { getProductos } from '../../api/productos';
-import Section from '../../components/ui/Section';
-import Chip from '../../components/ui/Chip';
+import { avisar } from '../../components/ui/Aviso';
+import BarraGuardar from '../../components/ui/BarraGuardar';
+import BotonIcono from '../../components/ui/BotonIcono';
+import Buscador from '../../components/ui/Buscador';
 import Button from '../../components/ui/Button';
-import { Field, Input, inputBox } from '../../components/ui/Field';
+import Chip, { GrupoChips } from '../../components/ui/Chip';
+import EmptyState from '../../components/ui/EmptyState';
+import Esqueleto from '../../components/ui/Esqueleto';
+import EvitaTeclado from '../../components/ui/EvitaTeclado';
+import { CampoBoton, Field, Input, MensajeError } from '../../components/ui/Field';
+import FotoProducto from '../../components/ui/FotoProducto';
+import Hoja from '../../components/ui/Hoja';
+import Icono from '../../components/ui/Icono';
+import Section from '../../components/ui/Section';
+import { useAvisoCambios } from '../../hooks/useAvisoCambios';
 import colors from '../../theme/colors';
-import { fontSize, formatMoney, radius, space, type } from '../../theme/tokens';
+import { contenido, formatMoney, space, type } from '../../theme/tokens';
+import { diaLargo, hora } from '../../utils/fecha';
+import { contarPiezas, ESTATUS_LABEL, PAGO_LABEL, TIPO_PAGO_LABEL } from '../../utils/pedido';
+import { normalizar } from '../../utils/texto';
 import type {
   Producto, PedidoProductoItem, PedidoEstatus,
   PedidoPagoEstatus, PedidoTipoPago, ProductoSize,
@@ -26,15 +38,11 @@ const ESTATUS_PEDIDO: PedidoEstatus[] = ['TODO', 'DONE', 'CANCELED'];
 const ESTATUS_PAGO: PedidoPagoEstatus[] = ['PENDIENTE', 'ABONADO', 'PAGADO'];
 const TIPO_PAGO: PedidoTipoPago[] = ['EFECTIVO', 'TRANSFERENCIA'];
 
-const ESTATUS_LABEL: Record<PedidoEstatus, string> = {
-  TODO: 'Por hacer', DONE: 'Entregado', CANCELED: 'Cancelado', DELETE: 'Eliminado',
-};
-const PAGO_LABEL: Record<PedidoPagoEstatus, string> = {
-  PENDIENTE: 'Pendiente', ABONADO: 'Abonado', PAGADO: 'Pagado',
-};
-const TIPO_PAGO_LABEL: Record<PedidoTipoPago, string> = {
-  EFECTIVO: 'Efectivo', TRANSFERENCIA: 'Transferencia',
-};
+interface Errores {
+  cliente?: string;
+  lugar?: string;
+  productos?: string;
+}
 
 export default function PedidoFormScreen({ route, navigation }: Props) {
   const editId = route.params?.id;
@@ -53,6 +61,23 @@ export default function PedidoFormScreen({ route, navigation }: Props) {
   const [tipoPago, setTipoPago] = useState<PedidoTipoPago>('EFECTIVO');
   const [items, setItems] = useState<PedidoProductoItem[]>([]);
 
+  const [errores, setErrores] = useState<Errores>({});
+  const [cambios, setCambios] = useState(false);
+  const { permitirSalida } = useAvisoCambios(cambios);
+  const scrollRef = useRef<ScrollView>(null);
+  const clienteRef = useRef<TextInput>(null);
+  const lugarRef = useRef<TextInput>(null);
+  const productosY = useRef(0);
+
+  // Envuelve el setter de un campo: marca que hay cambios sin guardar y quita su error
+  function editar<T>(set: (valor: T) => void, campo?: keyof Errores) {
+    return (valor: T) => {
+      set(valor);
+      setCambios(true);
+      if (campo) setErrores((prev) => ({ ...prev, [campo]: undefined }));
+    };
+  }
+
   // Date/time picker
   const [showPicker, setShowPicker] = useState(false);
   const [pickerMode, setPickerMode] = useState<'date' | 'time'>('date');
@@ -60,6 +85,7 @@ export default function PedidoFormScreen({ route, navigation }: Props) {
   // Modal selector de productos
   const [productos, setProductos] = useState<Producto[]>([]);
   const [showProductos, setShowProductos] = useState(false);
+  const [busqueda, setBusqueda] = useState('');
 
   useEffect(() => {
     if (isEdit) {
@@ -108,23 +134,22 @@ export default function PedidoFormScreen({ route, navigation }: Props) {
     }
   }
 
-  function openDatePicker() {
-    setPickerMode('date');
+  function openPicker(mode: 'date' | 'time') {
+    setPickerMode(mode);
     setShowPicker(true);
   }
 
-  function handlePickerChange(_event: DateTimePickerEvent, selected?: Date) {
-    setShowPicker(false);
-    if (!selected) return;
+  function handlePickerChange(event: DateTimePickerEvent, selected?: Date) {
+    // En iOS el selector queda a la vista hasta tocar «Listo»
+    if (Platform.OS !== 'ios') setShowPicker(false);
+    if (event.type === 'dismissed' || !selected) return;
+    setCambios(true);
 
     if (pickerMode === 'date') {
       // Conserva la hora actual, aplica la nueva fecha
       const merged = new Date(selected);
       merged.setHours(fechaEntrega.getHours(), fechaEntrega.getMinutes(), 0, 0);
       setFechaEntrega(merged);
-      // Inmediatamente abre el selector de hora
-      setPickerMode('time');
-      setShowPicker(true);
     } else {
       // Conserva la fecha actual, aplica la nueva hora
       const merged = new Date(fechaEntrega);
@@ -140,6 +165,8 @@ export default function PedidoFormScreen({ route, navigation }: Props) {
   function addProducto(producto: Producto) {
     const defaultSize = producto.sizes[0];
     if (!defaultSize) return;
+    setCambios(true);
+    setErrores((prev) => ({ ...prev, productos: undefined }));
     const existing = items.find(
       (i) => i.producto?.id === producto.id && i.size?.size === defaultSize.size
     );
@@ -156,10 +183,10 @@ export default function PedidoFormScreen({ route, navigation }: Props) {
       };
       setItems((prev) => [...prev, newItem]);
     }
-    setShowProductos(false);
   }
 
   function changeSize(idx: number, sizeObj: ProductoSize) {
+    setCambios(true);
     setItems((prev) =>
       prev.map((item, i) =>
         i === idx
@@ -171,6 +198,7 @@ export default function PedidoFormScreen({ route, navigation }: Props) {
 
   function changeQuantity(idx: number, cantidad: number) {
     if (cantidad < 1) return removeItem(idx);
+    setCambios(true);
     setItems((prev) =>
       prev.map((item, i) => {
         if (i !== idx) return item;
@@ -181,15 +209,33 @@ export default function PedidoFormScreen({ route, navigation }: Props) {
   }
 
   function removeItem(idx: number) {
+    setCambios(true);
     setItems((prev) => prev.filter((_, i) => i !== idx));
   }
 
+  function validar(): Errores {
+    const e: Errores = {};
+    if (!cliente.trim()) e.cliente = 'Escribe el nombre del cliente.';
+    // La API rechaza nombres más cortos; antes solo se veía «No se pudo guardar»
+    else if (cliente.trim().length < 5) e.cliente = 'Escribe al menos 5 letras, por ejemplo nombre y apellido.';
+    if (!lugarEntrega.trim()) e.lugar = 'Escribe el lugar de entrega, por ejemplo «Recoge en tienda».';
+    if (items.length === 0) e.productos = 'Agrega al menos un producto.';
+    else if (items.some((i) => !i.size || i.size.price <= 0)) e.productos = 'Todos los precios deben ser mayores a 0.';
+    return e;
+  }
+
   async function handleSave() {
-    if (!cliente.trim()) return Alert.alert('Validación', 'El nombre del cliente es requerido.');
-    if (!lugarEntrega.trim()) return Alert.alert('Validación', 'El lugar de entrega es requerido.');
-    if (items.length === 0) return Alert.alert('Validación', 'Agrega al menos un producto.');
-    if (items.some((i) => !i.size || i.size.price <= 0))
-      return Alert.alert('Validación', 'Todos los precios deben ser mayores a 0.');
+    const nuevos = validar();
+    setErrores(nuevos);
+    if (nuevos.cliente || nuevos.lugar) {
+      scrollRef.current?.scrollTo({ y: 0, animated: true });
+      (nuevos.cliente ? clienteRef : lugarRef).current?.focus();
+      return;
+    }
+    if (nuevos.productos) {
+      scrollRef.current?.scrollTo({ y: productosY.current, animated: true });
+      return;
+    }
 
     const payload = {
       cliente: cliente.trim(),
@@ -211,318 +257,251 @@ export default function PedidoFormScreen({ route, navigation }: Props) {
       } else {
         await createPedido(payload);
       }
+      permitirSalida();
+      avisar(isEdit ? 'Cambios guardados' : 'Pedido creado');
       navigation.goBack();
     } catch {
-      Alert.alert('Error', 'No se pudo guardar el pedido.');
+      Alert.alert('No se guardó el pedido', 'Revisa la conexión a internet e inténtalo de nuevo. Lo que escribiste sigue aquí.');
     } finally {
       setIsSaving(false);
     }
   }
 
+  const encontrados = useMemo(() => {
+    const texto = normalizar(busqueda);
+    return texto ? productos.filter((p) => normalizar(p.name ?? '').includes(texto)) : productos;
+  }, [productos, busqueda]);
+
   if (isLoading) {
-    return <ActivityIndicator style={styles.loader} size="large" color={colors.primary} />;
+    return <View style={styles.container}><View style={contenido}><Esqueleto renglones={4} /></View></View>;
   }
 
   const total = calcTotal(items);
 
+  function abrirCatalogo() {
+    setBusqueda('');
+    setShowProductos(true);
+  }
+
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      {/* ── Entrega ── */}
-      <Section title="Entrega">
-        <Field label="Cliente" required>
-          <Input value={cliente} onChangeText={setCliente} placeholder="Nombre del cliente" autoCapitalize="words" />
-        </Field>
-        <Field label="Lugar de entrega" required>
-          <Input value={lugarEntrega} onChangeText={setLugarEntrega} placeholder="Dirección o referencia" />
-        </Field>
-        <Field label="Fecha y hora" required>
-          <TouchableOpacity style={styles.dateButton} onPress={openDatePicker} accessibilityRole="button">
-            <Ionicons name="calendar-outline" size={18} color={colors.textSecondary} />
-            <Text style={styles.dateButtonText}>
-              {fechaEntrega.toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric', month: 'long' })}
-              {', '}
-              {fechaEntrega.toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' })}
-            </Text>
-            <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
-          </TouchableOpacity>
-        </Field>
+    <EvitaTeclado style={styles.container}>
+      <ScrollView ref={scrollRef} contentContainerStyle={[contenido, styles.content]} keyboardShouldPersistTaps="handled">
+        {/* ── Cliente y entrega ── */}
+        <Section title="Cliente y entrega">
+          <Field label="Nombre del cliente" error={errores.cliente}>
+            <Input
+              ref={clienteRef}
+              value={cliente}
+              onChangeText={editar(setCliente, 'cliente')}
+              placeholder="Nombre y apellido"
+              autoCapitalize="words"
+              invalid={!!errores.cliente}
+              accessibilityLabel="Nombre del cliente"
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => lugarRef.current?.focus()}
+            />
+          </Field>
+          <Field label="Lugar de entrega" error={errores.lugar}>
+            <Input
+              ref={lugarRef}
+              value={lugarEntrega}
+              onChangeText={editar(setLugarEntrega, 'lugar')}
+              placeholder="Calle y colonia, o «recoge en tienda»"
+              invalid={!!errores.lugar}
+              accessibilityLabel="Lugar de entrega"
+              returnKeyType="done"
+            />
+          </Field>
+          <View style={styles.fechaHora}>
+            <Field label="Fecha de entrega" style={styles.fecha}>
+              <CampoBoton icon="calendar" text={diaLargo(fechaEntrega)} accessibilityLabel={`Fecha de entrega, ${diaLargo(fechaEntrega)}`} onPress={() => openPicker('date')} />
+            </Field>
+            <Field label="Hora" style={styles.hora}>
+              <CampoBoton icon="clock" text={hora(fechaEntrega)} accessibilityLabel={`Hora de entrega, ${hora(fechaEntrega)}`} onPress={() => openPicker('time')} />
+            </Field>
+          </View>
+          {showPicker && (
+            <View>
+              <DateTimePicker
+                value={fechaEntrega}
+                mode={pickerMode}
+                display={Platform.OS === 'ios' ? (pickerMode === 'date' ? 'inline' : 'spinner') : 'default'}
+                is24Hour
+                themeVariant="light"
+                onChange={handlePickerChange}
+                minimumDate={new Date()}
+              />
+              {Platform.OS === 'ios' && <Button label="Listo" variant="secondary" compact onPress={() => setShowPicker(false)} />}
+            </View>
+          )}
+          <Field label="Notas del pedido" optional>
+            <Input value={detalles} onChangeText={editar(setDetalles)} placeholder="Alergias, dedicatoria, avisar al llegar…" multiline accessibilityLabel="Notas del pedido" />
+          </Field>
+        </Section>
 
-        {showPicker && (
-          <DateTimePicker
-            value={fechaEntrega}
-            mode={pickerMode}
-            display="default"
-            onChange={handlePickerChange}
-            minimumDate={new Date()}
-          />
-        )}
-        <Field label="Notas">
-          <Input value={detalles} onChangeText={setDetalles} placeholder="Instrucciones especiales, dedicatoria, alergias…" multiline />
-        </Field>
-      </Section>
-
-      {/* ── Productos ── */}
-      <Section
-        title="Productos"
-        aside={
-          <TouchableOpacity onPress={() => setShowProductos(true)} style={styles.addBtn} accessibilityRole="button">
-            <Ionicons name="add" size={18} color={colors.primary} />
-            <Text style={styles.addBtnText}>Agregar</Text>
-          </TouchableOpacity>
-        }
-      >
-        {items.length === 0 ? (
-          <TouchableOpacity style={styles.emptyItems} onPress={() => setShowProductos(true)}>
-            <Ionicons name="bag-add-outline" size={24} color={colors.textMuted} />
-            <Text style={type.meta}>Agrega al menos un producto.</Text>
-          </TouchableOpacity>
-        ) : (
-          items.map((item, idx) => {
-            const producto = item.producto;
-            const currentSize = item.size?.size;
-            return (
-              <View key={item.id ?? idx} style={[styles.itemRow, idx > 0 && styles.itemDivider]}>
-                {producto?.imagen ? (
-                  <Image source={{ uri: producto.imagen }} style={styles.thumb} resizeMode="cover" />
-                ) : (
-                  <View style={[styles.thumb, styles.thumbPlaceholder]}>
-                    <Ionicons name="image-outline" size={18} color={colors.textMuted} />
-                  </View>
-                )}
-
-                <View style={styles.itemInfo}>
-                  <View style={styles.itemTopRow}>
-                    <Text style={styles.itemNombre} numberOfLines={1}>{producto?.name ?? 'Producto'}</Text>
+        {/* ── Productos ── */}
+        <View onLayout={(e) => { productosY.current = e.nativeEvent.layout.y; }}>
+          <Section title="Productos" alRas>
+            {items.map((item, idx) => {
+              const producto = item.producto;
+              return (
+                <View key={item.id ?? idx} style={[styles.item, idx > 0 && styles.linea]}>
+                  <View style={styles.itemTop}>
+                    <FotoProducto uri={producto?.imagen} size={48} />
+                    <View style={styles.flex}>
+                      <Text style={type.strong}>{producto?.name ?? 'Producto'}</Text>
+                      <Text style={[type.meta, type.tabular]}>{formatMoney(item.size?.price)} c/u</Text>
+                    </View>
                     <Text style={type.money}>{formatMoney(item.subtotal)}</Text>
                   </View>
 
-                  {/* Tamaños */}
-                  {producto?.sizes && producto.sizes.length > 0 && (
-                    // Sin "handled", el primer toque solo quita el foco del campo de texto y no cambia el tamaño
-                    <ScrollView
-                      horizontal
-                      showsHorizontalScrollIndicator={false}
-                      keyboardShouldPersistTaps="handled"
-                      contentContainerStyle={styles.sizesRow}
-                    >
-                      {producto.sizes.map((s) => {
-                        const isActive = currentSize === s.size;
-                        return (
-                          <TouchableOpacity
-                            key={s.size}
-                            style={[styles.sizeChip, isActive && styles.sizeChipActive]}
-                            onPress={() => changeSize(idx, s)}
-                            accessibilityState={{ selected: isActive }}
-                          >
-                            <Text style={[styles.sizeChipText, isActive && styles.sizeChipTextActive]}>
-                              {s.size} · {formatMoney(s.price)}
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      })}
-                    </ScrollView>
+                  {/* Tamaños: con uno solo no hay nada que elegir */}
+                  {!!producto?.sizes && producto.sizes.length > 1 && (
+                    <GrupoChips etiqueta={`Tamaño de ${producto.name}`}>
+                      {producto.sizes.map((s) => (
+                        <Chip key={s.size} label={s.size} detalle={formatMoney(s.price)} selected={item.size?.size === s.size} onPress={() => changeSize(idx, s)} />
+                      ))}
+                    </GrupoChips>
                   )}
 
-                  {/* Cantidad */}
-                  <View style={styles.qtyRow}>
-                    <TouchableOpacity
-                      style={styles.qtyBtn}
+                  <View style={styles.cantidad}>
+                    <Text style={[type.meta, styles.flex]}>Cantidad</Text>
+                    <BotonIcono
+                      borde
+                      icon={item.cantidad === 1 ? 'trash-2' : 'minus'}
+                      label={item.cantidad === 1 ? `Quitar ${producto?.name ?? 'producto'}` : `Restar un ${producto?.name ?? 'producto'}`}
                       onPress={() => changeQuantity(idx, item.cantidad - 1)}
-                      accessibilityLabel={item.cantidad === 1 ? 'Quitar producto' : 'Restar uno'}
-                    >
-                      <Ionicons name={item.cantidad === 1 ? 'trash-outline' : 'remove'} size={16} color={colors.textPrimary} />
-                    </TouchableOpacity>
-                    <Text style={styles.qty}>{item.cantidad}</Text>
-                    <TouchableOpacity
-                      style={styles.qtyBtn}
-                      onPress={() => changeQuantity(idx, item.cantidad + 1)}
-                      accessibilityLabel="Sumar uno"
-                    >
-                      <Ionicons name="add" size={16} color={colors.textPrimary} />
-                    </TouchableOpacity>
+                    />
+                    <Text style={[type.money, styles.numero]} accessibilityLabel={`Cantidad ${item.cantidad}`}>{item.cantidad}</Text>
+                    <BotonIcono borde icon="plus" label={`Sumar un ${producto?.name ?? 'producto'}`} onPress={() => changeQuantity(idx, item.cantidad + 1)} />
                   </View>
                 </View>
-              </View>
-            );
-          })
-        )}
-
-        {items.length > 0 && (
-          <View style={styles.totalRow}>
-            <Text style={type.section}>Total</Text>
-            <Text style={type.title}>{formatMoney(total)}</Text>
-          </View>
-        )}
-      </Section>
-
-      {/* ── Pago ── */}
-      <Section title="Pago">
-        <Field label="Método">
-          <View style={styles.chipsRow}>
-            {TIPO_PAGO.map((t) => (
-              <Chip key={t} label={TIPO_PAGO_LABEL[t]} selected={tipoPago === t} onPress={() => setTipoPago(t)} />
-            ))}
-          </View>
-        </Field>
-        {/* Al crear, la API fuerza el pago en "Pendiente"; los abonos se registran desde el detalle */}
-        {isEdit ? (
-          <Field label="Estatus de pago">
-            <View style={styles.chipsRow}>
-              {ESTATUS_PAGO.map((e) => (
-                <Chip key={e} label={PAGO_LABEL[e]} selected={estatusPago === e} onPress={() => setEstatusPago(e)} />
-              ))}
+              );
+            })}
+            <View style={[styles.agregar, items.length > 0 && styles.linea]}>
+              {items.length === 0 && !errores.productos && <Text style={type.meta}>Elige del catálogo lo que lleva el pedido.</Text>}
+              {!!errores.productos && <MensajeError>{errores.productos}</MensajeError>}
+              <Button label={items.length === 0 ? 'Agregar productos' : 'Agregar más productos'} variant="secondary" icon="plus" onPress={abrirCatalogo} />
             </View>
+          </Section>
+        </View>
+
+        {/* ── Pago ── */}
+        <Section title="Pago">
+          <Field label="Forma de pago">
+            <GrupoChips etiqueta="Forma de pago">
+              {TIPO_PAGO.map((t) => (
+                <Chip key={t} label={TIPO_PAGO_LABEL[t]} selected={tipoPago === t} onPress={() => editar(setTipoPago)(t)} />
+              ))}
+            </GrupoChips>
           </Field>
-        ) : (
-          <Text style={type.caption}>Los abonos se registran desde el pedido, una vez creado.</Text>
-        )}
-      </Section>
-
-      {/* ── Estatus: al crear, la API siempre lo deja en "Por hacer" ── */}
-      {isEdit && (
-        <Section title="Estatus del pedido">
-          <View style={styles.chipsRow}>
-            {ESTATUS_PEDIDO.map((e) => (
-              <Chip key={e} label={ESTATUS_LABEL[e]} selected={estatus === e} onPress={() => setEstatus(e)} />
-            ))}
-          </View>
+          {/* Al crear, la API fuerza el pago en "Pendiente"; los abonos se registran desde el detalle */}
+          {isEdit ? (
+            <Field label="Estado del pago">
+              <GrupoChips etiqueta="Estado del pago">
+                {ESTATUS_PAGO.map((e) => (
+                  <Chip key={e} label={PAGO_LABEL[e]} selected={estatusPago === e} onPress={() => editar(setEstatusPago)(e)} />
+                ))}
+              </GrupoChips>
+            </Field>
+          ) : (
+            <Text style={type.meta}>Los abonos se registran desde el pedido, una vez creado.</Text>
+          )}
         </Section>
-      )}
 
-      <Button
+        {/* ── Estatus: al crear, la API siempre lo deja en "Por hacer" ── */}
+        {isEdit && (
+          <Section title="Estado del pedido">
+            <GrupoChips etiqueta="Estado del pedido">
+              {ESTATUS_PEDIDO.map((e) => (
+                <Chip key={e} label={ESTATUS_LABEL[e]} selected={estatus === e} onPress={() => editar(setEstatus)(e)} />
+              ))}
+            </GrupoChips>
+          </Section>
+        )}
+      </ScrollView>
+
+      <BarraGuardar
+        resumen={
+          <View accessible accessibilityLabel={`Total ${formatMoney(total)}, ${contarPiezas(items)}`}>
+            <Text style={[type.title, type.tabular]}>{formatMoney(total)}</Text>
+            <Text style={[type.meta, type.tabular]}>{contarPiezas(items)}</Text>
+          </View>
+        }
         label={isEdit ? 'Guardar cambios' : 'Crear pedido'}
         onPress={handleSave}
         loading={isSaving}
-        style={styles.saveBtn}
       />
 
-      {/* ── Modal: elegir producto ── */}
-      <Modal visible={showProductos} animationType="slide" onRequestClose={() => setShowProductos(false)}>
-        <View style={styles.modal}>
-          <View style={styles.modalHeader}>
-            <Text style={type.title}>Agregar producto</Text>
-            <TouchableOpacity
-              onPress={() => setShowProductos(false)}
-              style={styles.modalClose}
-              accessibilityRole="button"
-              accessibilityLabel="Cerrar"
-            >
-              <Ionicons name="close" size={24} color={colors.textPrimary} />
-            </TouchableOpacity>
-          </View>
-          <FlatList
-            data={productos}
-            keyExtractor={(p) => p.id}
-            contentContainerStyle={styles.modalList}
-            ItemSeparatorComponent={() => <View style={styles.modalSeparator} />}
-            renderItem={({ item }) => (
-              <TouchableOpacity style={styles.modalItem} onPress={() => addProducto(item)}>
-                {item.imagen ? (
-                  <Image source={{ uri: item.imagen }} style={styles.thumb} resizeMode="cover" />
-                ) : (
-                  <View style={[styles.thumb, styles.thumbPlaceholder]}>
-                    <Ionicons name="image-outline" size={18} color={colors.textMuted} />
-                  </View>
-                )}
-                <View style={styles.itemInfo}>
-                  <Text style={styles.itemNombre}>{item.name}</Text>
-                  <Text style={type.meta}>
-                    Desde {formatMoney(Math.min(...item.sizes.map((s) => s.price)))}
-                  </Text>
+      {/* ── Catálogo: queda abierto para agregar varios productos seguidos ── */}
+      <Hoja visible={showProductos} onClose={() => setShowProductos(false)} titulo="Agregar productos" detalle={items.length > 0 ? `${contarPiezas(items)}, ${formatMoney(total)}` : 'Toca un producto para sumarlo'} alta>
+        <View style={styles.buscador}><Buscador value={busqueda} onChange={setBusqueda} placeholder="Buscar producto" /></View>
+        <FlatList
+          data={encontrados}
+          keyExtractor={(p) => p.id}
+          style={styles.flex}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          ItemSeparatorComponent={Linea}
+          ListEmptyComponent={<EmptyState icon="search" title={busqueda.trim() ? `Ningún producto coincide con «${busqueda.trim()}»` : 'No hay productos disponibles'} />}
+          renderItem={({ item }) => {
+            const enPedido = items.filter((i) => i.producto?.id === item.id).reduce((n, i) => n + i.cantidad, 0);
+            const precios = item.sizes.map((s) => s.price);
+            const desde = precios.length === 0 ? 'Sin precio' : `${precios.length > 1 ? 'Desde ' : ''}${formatMoney(Math.min(...precios))}`;
+            return (
+              <Pressable
+                style={({ pressed }) => [styles.catalogoItem, pressed && styles.presionado]}
+                onPress={() => addProducto(item)}
+                accessibilityRole="button"
+                accessibilityLabel={`Agregar ${item.name}, ${desde}${enPedido ? `, ${enPedido} en el pedido` : ''}`}
+              >
+                <FotoProducto uri={item.imagen} size={52} />
+                <View style={styles.flex}>
+                  <Text style={type.strong}>{item.name}</Text>
+                  <Text style={[type.meta, type.tabular]}>{desde}</Text>
                 </View>
-                <Ionicons name="add-circle-outline" size={24} color={colors.primary} />
-              </TouchableOpacity>
-            )}
-          />
-        </View>
-      </Modal>
-    </ScrollView>
+                <View style={[styles.sumar, enPedido > 0 && styles.sumarActivo]}>
+                  {enPedido > 0
+                    ? <Text style={[type.money, styles.sumarTexto]}>{enPedido}</Text>
+                    : <Icono name="plus" size={18} />}
+                </View>
+              </Pressable>
+            );
+          }}
+        />
+        <View style={styles.listo}><Button label="Listo" onPress={() => setShowProductos(false)} /></View>
+      </Hoja>
+    </EvitaTeclado>
   );
 }
 
+function Linea() {
+  return <View style={styles.separador} />;
+}
+
 const styles = StyleSheet.create({
-  loader: { flex: 1 },
+  flex: { flex: 1 },
   container: { flex: 1, backgroundColor: colors.background },
-  content: { padding: space.lg, paddingBottom: space.xxl },
-  dateButton: {
-    ...inputBox,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  dateButtonText: { flex: 1, fontSize: fontSize.md, color: colors.textPrimary },
-  chipsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  addBtn: { flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingVertical: space.xs },
-  addBtnText: { color: colors.primary, fontWeight: '600', fontSize: fontSize.md },
-  emptyItems: {
-    alignItems: 'center',
-    gap: space.sm,
-    paddingVertical: space.xl,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: colors.border,
-  },
+  content: { padding: space.lg, paddingTop: space.xs, paddingBottom: space.xl, gap: space.lg },
+  linea: { borderTopWidth: 1, borderTopColor: colors.border },
+  separador: { height: 1, backgroundColor: colors.border, marginLeft: space.lg },
+  // Con letra grande, la hora pasa al siguiente renglón
+  fechaHora: { flexDirection: 'row', flexWrap: 'wrap', gap: space.lg, columnGap: space.md },
+  fecha: { flexGrow: 3, flexBasis: 180 },
+  hora: { flexGrow: 1, flexBasis: 100 },
   // ── Producto en el pedido ──
-  itemRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md, paddingVertical: space.md },
-  itemDivider: { borderTopWidth: 1, borderTopColor: colors.borderLight },
-  thumb: { width: 48, height: 48, borderRadius: radius.sm, backgroundColor: colors.background },
-  thumbPlaceholder: { alignItems: 'center', justifyContent: 'center' },
-  itemInfo: { flex: 1, gap: space.sm },
-  itemTopRow: { flexDirection: 'row', alignItems: 'baseline', gap: space.sm },
-  itemNombre: { flex: 1, fontSize: fontSize.md, fontWeight: '600', color: colors.textPrimary },
-  sizesRow: { gap: space.sm },
-  sizeChip: {
-    paddingHorizontal: space.md,
-    paddingVertical: space.xs + 2,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-  },
-  sizeChipActive: { backgroundColor: colors.textPrimary, borderColor: colors.textPrimary },
-  sizeChipText: { fontSize: fontSize.sm, color: colors.textSecondary },
-  sizeChipTextActive: { color: colors.textOnPrimary, fontWeight: '600' },
-  qtyRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  qtyBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderColor: colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  qty: { fontSize: fontSize.md, fontWeight: '600', color: colors.textPrimary, minWidth: 24, textAlign: 'center' },
-  totalRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'baseline',
-    marginTop: space.sm,
-    paddingTop: space.md,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-  },
-  saveBtn: { marginTop: space.sm },
-  // ── Modal ──
-  modal: { flex: 1, backgroundColor: colors.surface },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.borderLight,
-  },
-  modalClose: { padding: space.xs },
-  modalList: { paddingVertical: space.sm },
-  modalItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-  },
-  modalSeparator: { height: 1, backgroundColor: colors.borderLight, marginLeft: space.lg + 48 + space.md },
+  item: { padding: space.lg, gap: space.md },
+  itemTop: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md },
+  cantidad: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  numero: { minWidth: 32, textAlign: 'center' },
+  agregar: { padding: space.lg, gap: space.md },
+  // ── Catálogo ──
+  buscador: { flexDirection: 'row', paddingHorizontal: space.lg, paddingBottom: space.md },
+  catalogoItem: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.md },
+  presionado: { backgroundColor: colors.surfaceMuted },
+  sumar: { minWidth: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.accent, paddingHorizontal: space.sm },
+  sumarActivo: { backgroundColor: colors.black },
+  sumarTexto: { color: colors.textOnPrimary },
+  listo: { paddingHorizontal: space.lg, paddingTop: space.md, borderTopWidth: 1, borderTopColor: colors.border },
 });

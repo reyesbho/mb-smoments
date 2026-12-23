@@ -1,68 +1,79 @@
 import React from 'react';
 import {
-  Text, TouchableOpacity, StyleSheet, ActivityIndicator, View, type ViewStyle,
+  ActivityIndicator, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Icono, { type NombreIcono } from './Icono';
 import colors from '../../theme/colors';
-import { fontSize, radius, space } from '../../theme/tokens';
+import { fonts, fontSize, radius, space, touch } from '../../theme/tokens';
 
-type Variant = 'primary' | 'secondary' | 'danger' | 'ghost';
+type Variant = 'primary' | 'secondary' | 'danger' | 'ghost' | 'dangerGhost';
 
 interface ButtonProps {
   label: string;
   onPress: () => void;
   variant?: Variant;
-  icon?: keyof typeof Ionicons.glyphMap;
+  icon?: NombreIcono;
   loading?: boolean;
   disabled?: boolean;
-  style?: ViewStyle;
+  // Más bajo, para acciones dentro de una sección
+  compact?: boolean;
+  accessibilityLabel?: string;
+  style?: StyleProp<ViewStyle>;
 }
 
-const VARIANTS: Record<Variant, { bg: string; border: string; text: string }> = {
-  primary:   { bg: colors.black,   border: colors.black,      text: colors.textOnPrimary },
-  secondary: { bg: colors.surface, border: colors.border,     text: colors.textPrimary },
-  danger:    { bg: colors.surface, border: colors.dangerBorder, text: colors.dangerText },
-  ghost:     { bg: 'transparent',  border: 'transparent',     text: colors.primary },
+const VARIANTS: Record<Variant, { bg: string; pressed: string; border: string; text: string }> = {
+  primary:     { bg: colors.black,      pressed: colors.blackPressed, border: 'transparent',  text: colors.textOnPrimary },
+  secondary:   { bg: colors.surface,    pressed: colors.accent,       border: colors.border,  text: colors.textPrimary },
+  danger:      { bg: colors.dangerText, pressed: '#94202A',           border: 'transparent',  text: colors.textOnPrimary },
+  ghost:       { bg: 'transparent',     pressed: colors.accent,       border: 'transparent',  text: colors.textPrimary },
+  dangerGhost: { bg: 'transparent',     pressed: colors.dangerBg,     border: 'transparent',  text: colors.dangerText },
 };
 
 // Botón único para toda la app: la etiqueta dice exactamente lo que hace ("Guardar pedido", no "Enviar")
 export default function Button({
-  label, onPress, variant = 'primary', icon, loading = false, disabled = false, style,
+  label, onPress, variant = 'primary', icon, loading = false, disabled = false, compact = false, accessibilityLabel, style,
 }: ButtonProps) {
   const v = VARIANTS[variant];
   const inactive = disabled || loading;
 
   return (
-    <TouchableOpacity
-      style={[styles.button, { backgroundColor: v.bg, borderColor: v.border }, inactive && styles.inactive, style]}
+    <Pressable
+      style={({ pressed }) => [
+        styles.button,
+        compact && styles.compact,
+        { backgroundColor: pressed ? v.pressed : v.bg, borderColor: v.border },
+        inactive && styles.inactive,
+        style,
+      ]}
       onPress={onPress}
       disabled={inactive}
-      activeOpacity={0.8}
       accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled: inactive, busy: loading }}
     >
-      {loading ? (
-        <ActivityIndicator color={v.text} />
-      ) : (
-        <View style={styles.content}>
-          {icon && <Ionicons name={icon} size={18} color={v.text} />}
-          <Text style={[styles.label, { color: v.text }]}>{label}</Text>
-        </View>
-      )}
-    </TouchableOpacity>
+      {/* Al cargar, la etiqueta sigue ocupando su lugar para que el botón no cambie de tamaño */}
+      <View style={[styles.content, loading && styles.oculto]}>
+        {icon && <Icono name={icon} size={18} color={v.text} />}
+        <Text style={[styles.label, { color: v.text }]}>{label}</Text>
+      </View>
+      {loading && <ActivityIndicator style={StyleSheet.absoluteFill} color={v.text} />}
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   button: {
-    minHeight: 48,
-    borderRadius: radius.md,
+    minHeight: touch.control,
+    borderRadius: radius.sm,
     borderWidth: 1,
     paddingHorizontal: space.lg,
+    paddingVertical: space.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  compact: { minHeight: touch.min, paddingHorizontal: space.md },
   content: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  label: { fontSize: fontSize.md, fontWeight: '600' },
+  oculto: { opacity: 0 },
+  label: { flexShrink: 1, fontFamily: fonts.sansMedium, fontSize: fontSize.md, lineHeight: 22, textAlign: 'center' },
   inactive: { opacity: 0.5 },
 });

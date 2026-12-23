@@ -1,6 +1,6 @@
 import React from 'react';
 import { ActivityIndicator, View } from 'react-native';
-import { NavigationContainer } from '@react-navigation/native';
+import { DefaultTheme, NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useAuthStore } from '../store/useAuthStore';
 import LoginScreen from '../screens/auth/LoginScreen';
@@ -10,6 +10,12 @@ import colors from '../theme/colors';
 export type RootStackParamList = {
   Login: undefined;
   App: undefined;
+};
+
+// Lienzo blanco también en las transiciones entre pantallas
+const tema = {
+  ...DefaultTheme,
+  colors: { ...DefaultTheme.colors, primary: colors.primary, background: colors.background, card: colors.surface, text: colors.textPrimary, border: colors.border },
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -26,7 +32,7 @@ export default function RootNavigator() {
   }
 
   return (
-    <NavigationContainer>
+    <NavigationContainer theme={tema}>
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         {status === 'authenticated' ? (
           <Stack.Screen name="App" component={TabNavigator} />

@@ -1,10 +1,12 @@
 import React from 'react';
 import { Text } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { getFocusedRouteNameFromRoute } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import Icono, { type NombreIcono } from '../components/ui/Icono';
 import colors from '../theme/colors';
-import { fonts, fontSize } from '../theme/tokens';
+import { fonts, fontSize, MAX_ESCALA } from '../theme/tokens';
 
 // ─── Screens: Pedidos ─────────────────────────────────────────────────────────
 import PedidosListScreen from '../screens/pedidos/PedidosListScreen';
@@ -50,19 +52,23 @@ const ProductosStack = createNativeStackNavigator<ProductosStackParamList>();
 const CalendarioStack = createNativeStackNavigator<CalendarioStackParamList>();
 const PerfilStack = createNativeStackNavigator<PerfilStackParamList>();
 
-// Header blanco con línea fina: el contenido manda, no la barra de color
+// Header blanco sin línea: título y contenido comparten el mismo lienzo, como en el portal
 const headerStyle = {
   headerStyle: { backgroundColor: colors.surface },
   headerTintColor: colors.textPrimary,
-  headerTitleStyle: { fontFamily: fonts.displayBold, fontSize: fontSize.lg },
-  headerShadowVisible: true,
+  headerTitleStyle: { fontFamily: fonts.display, fontSize: fontSize.lg },
+  headerShadowVisible: false,
+  headerBackTitleVisible: false,
   contentStyle: { backgroundColor: colors.background },
-};
+} as const;
+
+// Las pantallas raíz llevan el título más grande: dicen en qué parte de la app estás
+const raiz = { headerTitleStyle: { fontFamily: fonts.display, fontSize: fontSize.xl } } as const;
 
 function PedidosNavigator() {
   return (
     <PedidosStack.Navigator screenOptions={headerStyle}>
-      <PedidosStack.Screen name="PedidosList" component={PedidosListScreen} options={{ title: 'Pedidos' }} />
+      <PedidosStack.Screen name="PedidosList" component={PedidosListScreen} options={{ title: 'Pedidos', ...raiz }} />
       <PedidosStack.Screen name="PedidoDetail" component={PedidoDetailScreen} options={{ title: 'Pedido' }} />
       <PedidosStack.Screen name="PedidoForm" component={PedidoFormScreen} options={({ route }) => ({ title: route.params?.id ? 'Editar pedido' : 'Nuevo pedido' })} />
     </PedidosStack.Navigator>
@@ -72,7 +78,7 @@ function PedidosNavigator() {
 function ProductosNavigator() {
   return (
     <ProductosStack.Navigator screenOptions={headerStyle}>
-      <ProductosStack.Screen name="ProductosList" component={ProductosListScreen} options={{ title: 'Productos' }} />
+      <ProductosStack.Screen name="ProductosList" component={ProductosListScreen} options={{ title: 'Productos', ...raiz }} />
       <ProductosStack.Screen name="ProductoDetail" component={ProductoDetailScreen} options={{ title: 'Producto' }} />
       <ProductosStack.Screen name="ProductoForm" component={ProductoFormScreen} options={({ route }) => ({ title: route.params?.id ? 'Editar producto' : 'Nuevo producto' })} />
     </ProductosStack.Navigator>
@@ -85,7 +91,7 @@ function CalendarioNavigator() {
       <CalendarioStack.Screen
         name="Calendario"
         component={CalendarioScreen}
-        options={{ title: 'Calendario' }}
+        options={{ title: 'Calendario', ...raiz }}
       />
       {/* Reutilizamos las pantallas de pedido dentro del stack del calendario */}
       <CalendarioStack.Screen
@@ -107,7 +113,7 @@ function CalendarioNavigator() {
 function PerfilNavigator() {
   return (
     <PerfilStack.Navigator screenOptions={headerStyle}>
-      <PerfilStack.Screen name="Perfil" component={PerfilScreen} options={{ title: 'Perfil' }} />
+      <PerfilStack.Screen name="Perfil" component={PerfilScreen} options={{ title: 'Perfil', ...raiz }} />
     </PerfilStack.Navigator>
   );
 }
@@ -115,32 +121,41 @@ function PerfilNavigator() {
 // ─── Tab ──────────────────────────────────────────────────────────────────────
 const Tab = createBottomTabNavigator();
 
+const TABS: Record<string, { label: string; icon: NombreIcono }> = {
+  PedidosTab: { label: 'Pedidos', icon: 'clipboard' },
+  ProductosTab: { label: 'Productos', icon: 'pastel' },
+  CalendarioTab: { label: 'Calendario', icon: 'calendar' },
+  PerfilTab: { label: 'Perfil', icon: 'user' },
+};
+
+// En un formulario la barra de guardar ocupa el lugar de las pestañas
+const FORMULARIOS = ['PedidoForm', 'ProductoForm'];
+
 export default function TabNavigator() {
+  const insets = useSafeAreaInsets();
   return (
     <Tab.Navigator
       screenOptions={({ route }) => ({
         headerShown: false,
-        tabBarStyle: { backgroundColor: colors.surface, borderTopColor: colors.border },
-        tabBarActiveTintColor: colors.primary,
-        tabBarInactiveTintColor: colors.textMuted,
-        tabBarLabel: ({ color }) => {
-          const labels: Record<string, string> = {
-            PedidosTab: 'Pedidos',
-            ProductosTab: 'Productos',
-            CalendarioTab: 'Calendario',
-            PerfilTab: 'Perfil',
-          };
-          return <Text style={{ fontSize: fontSize.xs, fontWeight: '600', color }}>{labels[route.name]}</Text>;
-        },
-        tabBarIcon: ({ color }) => {
-          const icons: Record<string, keyof typeof Ionicons.glyphMap> = {
-            PedidosTab: 'clipboard-outline',
-            ProductosTab: 'gift-outline',
-            CalendarioTab: 'calendar-outline',
-            PerfilTab: 'person-outline',
-          };
-          return <Ionicons name={icons[route.name]} size={22} color={color} />;
-        },
+        // En tableta la posición automática encima el icono con el texto
+        tabBarLabelPosition: 'below-icon',
+        tabBarHideOnKeyboard: true,
+        tabBarStyle: FORMULARIOS.includes(getFocusedRouteNameFromRoute(route) ?? '')
+          ? { display: 'none' }
+          : { height: 60 + insets.bottom, paddingTop: 6, backgroundColor: colors.surface, borderTopColor: colors.border, elevation: 0 },
+        tabBarItemStyle: { paddingBottom: 6 },
+        tabBarAccessibilityLabel: TABS[route.name].label,
+        tabBarLabel: ({ focused }) => (
+          <Text
+            maxFontSizeMultiplier={MAX_ESCALA}
+            numberOfLines={1}
+            style={{ fontFamily: focused ? fonts.sansSemi : fonts.sansMedium, fontSize: fontSize.xs, color: focused ? colors.black : colors.textSecondary }}
+          >
+            {TABS[route.name].label}
+          </Text>
+        ),
+        // La pestaña activa se distingue por peso y tono de la etiqueta además del color del icono
+        tabBarIcon: ({ focused }) => <Icono name={TABS[route.name].icon} size={22} color={focused ? colors.primary : colors.textSecondary} />,
       })}
     >
       <Tab.Screen name="PedidosTab" component={PedidosNavigator} />
